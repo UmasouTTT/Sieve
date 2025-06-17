@@ -135,6 +135,12 @@ class Segment:
     def find_subsegment_idx(self, value):
         return int((value - self.segment_range[0]) / self.sub_segment_size)
 
+    def seg_range(self):
+        return self.segment_range[-1] - self.segment_range[0]
+
+    def partition_num(self):
+        return len(self.sub_segments)
+
 class SubSegment:
     def __init__(self, row_group_num):
         # 左闭 右开

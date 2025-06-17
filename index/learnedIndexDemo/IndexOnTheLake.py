@@ -3,6 +3,8 @@ import math
 import time
 from time import sleep
 
+from sqlalchemy.sql.operators import truediv
+
 from param import *
 import pyarrow.parquet as pp
 import os
@@ -16,6 +18,7 @@ from index.learnedIndexDemo.Rowgroupdict import Rowgroupdict
 import pickle
 import threading
 from concurrent.futures import ThreadPoolExecutor, wait, ALL_COMPLETED
+from collections import OrderedDict
 
 
 class RootLakeIndex:
@@ -137,6 +140,7 @@ class LakeIndex:
         self.segments[segindex] = tempsegs[0]
         for i in range(len(tempsegs)-1, 0, -1):
             self.segments.insert(segindex + 1, tempsegs[i])
+
 
     def generateIndexFromFile(self):
         with open(self.dump_path, 'rb+') as f:
@@ -510,6 +514,116 @@ class LakeIndex:
                         self.regenerateIndex(segindex)
                         self.insertnumaftreg = 0
                 break
+
+
+
+
+
+    def regenerate_target_seg(self, seg, partition_num):
+        """
+         遍历segement对应的parquet块
+         :return:
+         datas：字典，key是self.column属性的值，value是值出现过的rowgroup集合
+         _min：self.file中self.column属性的最小值
+         _max：self.file中self.column属性的最大值
+         num_of_row_groups：self.file中行组的个数
+         """
+        data, num_of_row_groups = self.insertParquet(self.segments.index(seg))
+        seg.build_middle_layer(partition_num, num_of_row_groups)
+        for key in range(seg.segment_range[0], seg.segment_range[-1]):
+            seg.sub_segments[seg.find_subsegment_idx(key)].row_groups |= data[key]
+
+
+    def assign_partition_num(self, segs, workload_inf, left_partition_num):
+        # estimate segments best-suited partition_num
+        # segments not being accessed:
+        workload_based_score = {}
+        total_workload_score = 0
+        for seg in segs:
+            if seg not in workload_inf:
+                workload_based_score[seg] = 0
+            else:
+                # score to be optimized (slope, access_freq, block_num, relative_width)
+                workload_based_score[seg] = workload_inf[seg] * seg.slope * seg.get_rowgroups().count(
+                    1) * seg.seg_range()
+                total_workload_score += workload_based_score[seg]
+
+        # assign partition_num
+        # not accessed seg
+        workload_partition = {}
+        for seg in self.segments:
+            workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
+
+        # filter segments need to be updated (greedy)
+        # sort by number of changed partitions
+        segs_by_update_degree = [seg for seg, p in
+                                 sorted(workload_partition.items(), key=lambda item: item[1] - item[0].partition_num())]
+
+        return segs_by_update_degree, workload_partition
+
+    # simple way
+    # (sampling?) workload_inf:{seg_access_freq:{seg:freq}}
+    def workload_aware_update(self, workload_inf):
+        left_partition_num = args.partition_num
+        segs_by_update_degree, workload_partition = self.assign_partition_num(self.segments, workload_inf, left_partition_num)
+
+        # filter (simplified)
+        while True:
+            if len(segs_by_update_degree) == 0:
+                break
+
+            seg = segs_by_update_degree.pop(0)
+            if abs(seg.get_rowgroups().count(1) - workload_partition[seg]) < args.p_num_change_threshold * args.partition_num:
+                # reassign
+                left_partition_num -= seg.get_rowgroups().count(1)
+                segs_by_update_degree, workload_partition = self.assign_partition_num(segs_by_update_degree, workload_inf, left_partition_num)
+            else:
+                break
+
+        # if benefit
+        if self.segments_regenerate_benefit(workload_inf, segs_by_update_degree, workload_partition) > 1.1*self.segments_regenerate_cost(segs_by_update_degree, workload_partition):
+
+            # regenerate
+            for seg in segs_by_update_degree:
+                self.regenerate_target_seg(seg, workload_partition[seg])
+
+    def segments_regenerate_cost(self, segs, workload_partition):
+        cost = 0
+        for seg in segs:
+            cost += seg.get_rowgroups().count(1) * args.row_group_size + seg.seg_range() + workload_partition[seg]
+        return cost
+
+    def segments_regenerate_benefit(self, workload_inf, segs, workload_partition):
+        benefit = 0
+        for seg in segs:
+            # access freq * seg false positive change
+
+            # old false blocks
+            old_false_partitions = 0
+            if 1 / seg.slope >= seg.sub_segment_size:
+                # bounded by error
+                old_false_blocks = (1 - 1/2*args.segment_error) * seg.get_rowgroups().count(1) / seg.partition_num()
+            else:
+                old_false_blocks =  seg.get_rowgroups().count(1) / seg.partition_num()
+
+            # new false blocks
+            if 1 / seg.slope >=  max(int((seg.segment_range[1] - seg.segment_range[0] + 1) / workload_partition[seg]), 1):
+                new_false_blocks = (1 - 1/2*args.segment_error) * seg.get_rowgroups().count(1) / workload_partition
+            else:
+                new_false_blocks = seg.get_rowgroups().count(1) / workload_partition
+
+            benefit += (old_false_blocks - new_false_blocks) *workload_inf[seg] * args.row_group_size
+            return benefit
+
+
+
+    # #todo: verify
+    # def worthy_regenerate(self, seg, new_partition_num, access_freq):
+    #     old_partition_num = seg.partition_num()
+    #     # regenerate_cost (scan reocrd time: scan all block records + map block 2 record + group records)
+    #     regenerate_cots = seg.get_rowgroups().count(1) * args.row_group_size + seg.seg_range() + new_partition_num
+    #     # regenerate_benefit train_model (access_freq * false positive * size)
+    #     regenerate_benefit = access_freq *
 
 class Reader:
     def __init__(self, index_directory):

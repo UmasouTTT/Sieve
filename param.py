@@ -115,6 +115,15 @@ parser.add_argument('--hippoDir', type=str, default="./indexdata/hippo/",
 parser.add_argument('--selectivity', type=float, default=0.00001,
                     help='selectivity-0.001%,0.01%,0.1%,1%')
 
+
+# workload_aware
+
+parser.add_argument('--p_num_change_threshold', type=float, default=0.005,
+                    help='update when the number of changed partitions larger than x%')
+
+parser.add_argument('--row_group_size', type=int, default=50000,
+                    help='number of records in a row group')
+
 # p2p
 parser.add_argument('--range_s', type=int, default=10, help='range_s')
 parser.add_argument('--range_e', type=int, default=10, help='range_e')
