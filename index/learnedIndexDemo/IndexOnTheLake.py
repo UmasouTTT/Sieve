@@ -581,7 +581,7 @@ class LakeIndex:
                 break
 
         # if benefit
-        if self.segments_regenerate_benefit(workload_inf, segs_by_update_degree, workload_partition) > 1.1*self.segments_regenerate_cost(segs_by_update_degree, workload_partition):
+        if self.segments_regenerate_benefit(workload_inf, segs_by_update_degree, workload_partition) > args.benefit_improvement * self.segments_regenerate_cost(segs_by_update_degree, workload_partition):
 
             # regenerate
             for seg in segs_by_update_degree:

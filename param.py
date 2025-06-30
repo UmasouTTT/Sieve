@@ -121,6 +121,9 @@ parser.add_argument('--selectivity', type=float, default=0.00001,
 parser.add_argument('--p_num_change_threshold', type=float, default=0.005,
                     help='update when the number of changed partitions larger than x%')
 
+parser.add_argument('--benefit_improvement', type=float, default=1.2,
+                    help='update when benefit is x times larger than cost')
+
 parser.add_argument('--row_group_size', type=int, default=50000,
                     help='number of records in a row group')
 
