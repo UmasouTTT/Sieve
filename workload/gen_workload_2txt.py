@@ -5,6 +5,7 @@ sys.path.append("../")
 from index.gapListIndex.minMaxIndex import *
 from index.learnedIndexDemo.IndexOnTheLake import LakeIndex, RootLakeIndex
 from index.gapListIndex.reversedIndex import ReversedIndex
+from sklearn.mixture import GaussianMixture
 from workload.util import *
 
 def gen_workload(directory, column):
@@ -44,17 +45,11 @@ def gen_workload(directory, column):
         _index = random.randint(0, sizel-1)
         print("point:{}".format(data_list[_index]))
 
-def gen_range_workload(directory, column):
-    """
-    较为均匀的范围查负载生成，因为照顾了域值范围内每个均匀的小范围，生成结果带opt索引的值
-    :param directory:
-    :param column:
-    :return:
-    """
-    # 生成这样的负载，列出所有唯一的值，选择度就是唯一值向后推的个数，然后选择500个查询。步长为切割为500份。
+def _obtain_data(directory, column):
     files = os.listdir(directory)
     files = [directory + _ for _ in files]
     recordmap = {}
+    all_data = []
     for file in files:
         table = pp.ParquetFile(file)
         num_of_row_groups = table.num_row_groups
@@ -65,11 +60,48 @@ def gen_range_workload(directory, column):
                 if str(record) == 'None':
                     continue
                 record = getRecord(record)
+                all_data.append(record)
                 if record not in recordmap:
                     recordmap[record] = set()
                 recordmap[record].add(file + "_" + str(row_group_index))
+    return sorted(recordmap), recordmap, sorted(all_data)
 
-    data_list = sorted(recordmap)
+def gen_uniform_range_workload(directory, column, num_center=5, num_queries=50, selectivities=[0.00001, 0.0001, 0.001]):
+    data_list, recordmap, all_data = _obtain_data(directory, column)
+    sizel = len(all_data)
+    print("sizel is {}".format(sizel))
+    print("start fit Gauss model with {} gauss centers...".format(num_center))
+    gmm = GaussianMixture(n_components=num_center, random_state=0)
+    gmm.fit(all_data)
+    centers = gmm.means_.flatten()
+    print("finish fitting!")
+
+    skewed_queries = []
+    for _ in range(num_queries):
+        center = random.choice(centers)
+        range_size = random.choice(selectivities) * sizel
+        range_start = max(center - range_size / 2, all_data[-1])
+        range_end = min(center + range_size / 2, all_data[0])
+        skewed_queries.append((range_start, range_end))
+
+        curset = set()
+        for i in range(range_start, range_end + 1):
+            curset = curset.union(recordmap[data_list[i]])
+        print("search range is {}-{}, opt res is {}".format(range_start, range_end, len(curset)))
+
+    return skewed_queries
+
+
+
+def gen_range_workload(directory, column):
+    """
+    较为均匀的范围查负载生成，因为照顾了域值范围内每个均匀的小范围，生成结果带opt索引的值
+    :param directory:
+    :param column:
+    :return:
+    """
+    # 生成这样的负载，列出所有唯一的值，选择度就是唯一值向后推的个数，然后选择500个查询。步长为切割为500份。
+    data_list, recordmap, all_data = _obtain_data(directory, column)
     sizel = len(data_list)
     def getoptres(sindex, eindex):
         curset = set()
