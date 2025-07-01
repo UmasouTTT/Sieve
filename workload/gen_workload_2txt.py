@@ -66,30 +66,107 @@ def _obtain_data(directory, column):
                 recordmap[record].add(file + "_" + str(row_group_index))
     return sorted(recordmap), recordmap, sorted(all_data)
 
+
+def _real_center(data, target):
+    for _ in range(0, len(data)):
+        if data[_] >= target:
+            return data[_]
+
+    return data[-1]
+
+
+
 def gen_uniform_range_workload(directory, column, num_center=5, num_queries=50, selectivities=[0.00001, 0.0001, 0.001]):
     data_list, recordmap, all_data = _obtain_data(directory, column)
+    print("Data range is {}-{}".format(data_list[0], data_list[-1]))
     sizel = len(all_data)
-    print("sizel is {}".format(sizel))
+    print("sizel is {}, cardinality is {}".format(sizel, len(data_list)))
     print("start fit Gauss model with {} gauss centers...".format(num_center))
-    gmm = GaussianMixture(n_components=num_center, random_state=0)
-    gmm.fit(all_data)
+    gmm = GaussianMixture(n_components=num_center, random_state=6)
+    gmm.fit(np.array(all_data).reshape(-1, 1))
     centers = gmm.means_.flatten()
-    print("finish fitting!")
+    centers = [_real_center(all_data, _) for _ in centers]
+    print("finish fitting! centers are: {}".format(centers))
 
     skewed_queries = []
     for _ in range(num_queries):
         center = random.choice(centers)
-        range_size = random.choice(selectivities) * sizel
-        range_start = max(center - range_size / 2, all_data[-1])
-        range_end = min(center + range_size / 2, all_data[0])
+        range_size = random.choice(selectivities) * len(data_list)
+        range_start = all_data[max(all_data.index(center) - int(range_size/2), 0)]
+        range_end = all_data[min(all_data.index(center) + int(range_size/2), sizel-1)]
+
         skewed_queries.append((range_start, range_end))
 
         curset = set()
         for i in range(range_start, range_end + 1):
-            curset = curset.union(recordmap[data_list[i]])
-        print("search range is {}-{}, opt res is {}".format(range_start, range_end, len(curset)))
+            if i in recordmap:
+                curset = curset.union(recordmap[i])
+        print("range:{},{},{}".format(range_start, range_end, len(curset)))
 
     return skewed_queries
+
+
+def generate_query_clustered(directory, column, selectivities=[0.00001, 0.0001, 0.001], randomseed=0, cluster_amount=50,
+                             queries_in_each_cluster=10, percentage=1):
+
+    random.seed(randomseed)
+    data_list, recordmap, all_data = _obtain_data(directory, column)
+    print("Data range is {}-{}".format(data_list[0], data_list[-1]))
+
+    queries = []
+
+    # for each cluster
+    for i in range(cluster_amount):
+
+        # determin the cluster center on each dimension
+        cluster_center = []
+
+        center = random.choice(data_list)
+        cluster_center.append(center)
+
+        range_size = max(selectivities) * len(data_list)
+        range_lower = all_data[max(all_data.index(center) - int(range_size / 2), 0)]
+        range_upper = all_data[min(all_data.index(center) + int(range_size / 2), len(all_data) - 1)]
+        # query_range = random.randrange(len(all_data) - 1)
+        # range_lower = max(center - int(query_range/2), 0)
+        # range_upper = min(center + int(query_range/2), all_data[-1])
+
+        sigma = max(selectivities) * len(data_list)
+
+        # for each query
+        for k in range(queries_in_each_cluster):
+
+            # determine if to let this query dimension invalid by percentage (i.e., cover the entire domain)
+            possibility = random.uniform(0, 1)
+            if possibility > percentage:
+                lower1D = data_list[0]
+                upper1D = data_list[-1]
+                queries.append([lower1D, upper1D])
+            else:
+                # determin the lower bound
+                lower1D = int(random.gauss(range_lower, sigma))
+                upper1D = int(random.gauss(range_upper, sigma))
+                if lower1D <= data_list[0]:
+                    lower1D = data_list[0]
+                if lower1D >= data_list[-1]:
+                    lower1D = data_list[-1]
+                if upper1D <= data_list[0]:
+                    upper1D = data_list[0]
+                if upper1D >= data_list[-1]:
+                    upper1D = data_list[-1]
+                if lower1D > upper1D:
+                    lower1D, upper1D = upper1D, lower1D
+                queries.append([lower1D, upper1D])
+
+            curset = set()
+            for i in range(lower1D, upper1D + 1):
+                if i in recordmap:
+                    curset = curset.union(recordmap[i])
+
+            print("range:{},{},{}".format(lower1D, upper1D, len(curset)))
+
+    # return queries
+    return
 
 
 
@@ -167,23 +244,27 @@ def gen_workload_opt(directory, column):
 
 
 if __name__=="__main__":
-    directory = ""
-    is_single_file = args.singleFile
-    if args.wltype == "tpch" or args.wltype == "tpcds":
-        if is_single_file:
-            directory = "/mydata/bigdata/data/{}_{}/{}sub/".format(args.wltype, args.sf, args.table)
-        else:
-            directory = "/mydata/bigdata/data/{}_{}/{}/".format(args.wltype, args.sf, args.table)
-    elif args.wltype == "wiki":
-        if is_single_file:
-            directory = "/mydata/bigdata/data/wikipediasub/"
-        else:
-            directory = "/mydata/bigdata/data/wikipedia/"
-    elif args.wltype == "openstreet":
-        directory = "/mydata/bigdata/data/openstreet/parquet/"
-        args.column = "lon"
-    elif args.wltype == "worse_data":
-        directory = "/mydata/bigdata/data/worse_data/"
-        args.column = "liuid"
-    # gen_workload(directory, args.column)
-    gen_range_workload("/mydata/bigdata/data/wikipedia/", "pagecount")
+    # directory = ""
+    # is_single_file = args.singleFile
+    # if args.wltype == "tpch" or args.wltype == "tpcds":
+    #     if is_single_file:
+    #         directory = "/mydata/bigdata/data/{}_{}/{}sub/".format(args.wltype, args.sf, args.table)
+    #     else:
+    #         directory = "/mydata/bigdata/data/{}_{}/{}/".format(args.wltype, args.sf, args.table)
+    # elif args.wltype == "wiki":
+    #     if is_single_file:
+    #         directory = "/mydata/bigdata/data/wikipediasub/"
+    #     else:
+    #         directory = "/mydata/bigdata/data/wikipedia/"
+    # elif args.wltype == "openstreet":
+    #     directory = "/mydata/bigdata/data/openstreet/parquet/"
+    #     args.column = "lon"
+    # elif args.wltype == "worse_data":
+    #     directory = "/mydata/bigdata/data/worse_data/"
+    #     args.column = "liuid"
+    # # gen_workload(directory, args.column)
+    # gen_range_workload("/mydata/bigdata/data/wikipedia/", "pagecount")
+    # gen_uniform_range_workload("../dataset/data/wiki/", "pagecount")
+
+    generate_query_clustered("../dataset/data/wiki/", "pagecount", selectivities=[0.00001, 0.0001, 0.001], randomseed=0, cluster_amount=50,
+                             queries_in_each_cluster=10, percentage=1)
