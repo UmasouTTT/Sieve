@@ -13,7 +13,7 @@ from index.learnedIndexDemo.IndexOnTheLake import *
 from index.FIT.FITingTree import *
 
 def compareCurDataset(datasetdir, column, prelogfile):
-    indexnum = 2
+    indexnum = 5
     indexdumpdirs = [args.minmaxIndexDir, args.learnedIndexDir]
     for indexdumpdir in indexdumpdirs:
         if not os.path.exists(indexdumpdir):
@@ -38,17 +38,22 @@ def compareCurDataset(datasetdir, column, prelogfile):
     curtime = time.time()
     sieve_10.generateIndexes("sieve-10")
     print("sieve-10 initialization time is {} s".format(time.time() - curtime))
+    fitingtree = FIT(datasetdir, [column])
+    curtime = time.time()
+    fitingtree.generateIndexes()
+    print("fiting(learned) initialization time is {} s".format(time.time() - curtime))
     f = open(prelogfile, "r+", encoding="UTF-8")
     search_blks = [0] * indexnum
     serch_times = [0] * indexnum
     search_exp_num, curselect = 0, ""
     for line in f:
+        print("query : {}".format(search_exp_num))
         if "selectivity" in line:
             if search_exp_num != 0:
                 print(
                     "for dataset {}, column {}, {} rangesearch, minmax-sieve0.1-sieve1-sieve10 avg blks is {}, opt is {}, search time is {}".format(
                         curselect, datasetdir, column, [v / search_exp_num for v in search_blks],
-                        opt_result,
+                        search_blks[-1] / search_exp_num,
                         [v / search_exp_num for v in serch_times]
                     ))
                 search_blks = [0] * indexnum
@@ -76,20 +81,49 @@ def compareCurDataset(datasetdir, column, prelogfile):
             # sieve-0.1查询
             curtime = time.time()
             sieve_0_ans = sieve_0.range_search(searchrange, column)
-            serch_times[2] += time.time() - curtime
-            search_blks[2] += len(sieve_0_ans)
+            serch_times[1] += time.time() - curtime
+            search_blks[1] += len(sieve_0_ans)
 
             # sieve-1查询
             curtime = time.time()
             sieve_1_ans = sieve_1.range_search(searchrange, column)
-            serch_times[3] += time.time() - curtime
-            search_blks[3] += len(sieve_1_ans)
+            serch_times[2] += time.time() - curtime
+            search_blks[2] += len(sieve_1_ans)
 
             # sieve-10查询
             curtime = time.time()
             sieve_10_ans = sieve_10.range_search(searchrange, column)
+            serch_times[3] += time.time() - curtime
+            search_blks[3] += len(sieve_10_ans)
+
+            # fit查询
+            curtime = time.time()
+            fitingans = fitingtree.range_search(searchrange, column)
             serch_times[4] += time.time() - curtime
-            search_blks[4] += len(sieve_10_ans)
+            search_blks[4] += len(fitingans)
+
+            # 正确性检查
+            for rg in fitingans:
+                if rg not in minmaxans:
+                    print("minmaxindex error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("minmaxans:" + str(minmaxans))
+                    break
+                if rg not in sieve_0_ans:
+                    print("sieve_0_ans error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("sieve_0_ans:" + str(sieve_0_ans))
+                    break
+                if rg not in sieve_1_ans:
+                    print("sieve_1_ans error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("sieve_1_ans:" + str(sieve_1_ans))
+                    break
+                if rg not in sieve_10_ans:
+                    print("sieve_10_ans error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("sieve_10_ans:" + str(sieve_10_ans))
+                    break
 
 
 
@@ -99,7 +133,7 @@ def compareCurDataset(datasetdir, column, prelogfile):
         print(
             "for dataset {}, column {}, point search, minmax-sieve0.1-sieve1-sieve10 avg blks is {}, opt is {}, search time is {}".format(
                 datasetdir, column, [v / search_exp_num for v in search_blks],
-                opt_result,
+                search_blks[-1] / search_exp_num,
                 [v / search_exp_num for v in serch_times]
             ))
     f.close()

@@ -106,7 +106,7 @@ def gen_uniform_range_workload(directory, column, num_center=5, num_queries=50, 
     return skewed_queries
 
 
-def generate_query_clustered(directory, column, selectivities=[0.00001, 0.0001, 0.001], randomseed=0, cluster_amount=50,
+def generate_query_clustered(directory, column, selectivity=0.00001, randomseed=0, cluster_amount=50,
                              queries_in_each_cluster=10, percentage=1):
 
     random.seed(randomseed)
@@ -124,14 +124,14 @@ def generate_query_clustered(directory, column, selectivities=[0.00001, 0.0001, 
         center = random.choice(data_list)
         cluster_center.append(center)
 
-        range_size = max(selectivities) * len(data_list)
+        range_size = selectivity * len(data_list)
         range_lower = all_data[max(all_data.index(center) - int(range_size / 2), 0)]
         range_upper = all_data[min(all_data.index(center) + int(range_size / 2), len(all_data) - 1)]
         # query_range = random.randrange(len(all_data) - 1)
         # range_lower = max(center - int(query_range/2), 0)
         # range_upper = min(center + int(query_range/2), all_data[-1])
 
-        sigma = max(selectivities) * len(data_list)
+        sigma = selectivity * len(data_list)
 
         # for each query
         for k in range(queries_in_each_cluster):
@@ -266,5 +266,5 @@ if __name__=="__main__":
     # gen_range_workload("/mydata/bigdata/data/wikipedia/", "pagecount")
     # gen_uniform_range_workload("../dataset/data/wiki/", "pagecount")
 
-    generate_query_clustered("../dataset/data/wiki/", "pagecount", selectivities=[0.00001, 0.0001, 0.001], randomseed=0, cluster_amount=50,
+    generate_query_clustered("../dataset/data/wiki/", "pagecount", selectivity=0.000001, randomseed=0, cluster_amount=50,
                              queries_in_each_cluster=10, percentage=1)
