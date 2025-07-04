@@ -11,9 +11,10 @@ from index.gapListIndex.minMaxIndex import *
 from index.gapListIndex.fingerprint import *
 from index.learnedIndexDemo.IndexOnTheLake import *
 from index.FIT.FITingTree import *
+import copy
 
 def compareCurDataset(datasetdir, column, prelogfile):
-    indexnum = 5
+    indexnum = 8
     indexdumpdirs = [args.minmaxIndexDir, args.learnedIndexDir]
     for indexdumpdir in indexdumpdirs:
         if not os.path.exists(indexdumpdir):
@@ -28,16 +29,28 @@ def compareCurDataset(datasetdir, column, prelogfile):
     curtime = time.time()
     sieve_0.generateIndexes("sieve-0.1")
     print("sieve-0.1 initialization time is {} s".format(time.time() - curtime))
+    sieve_0_workload = copy.deepcopy(sieve_0)
+    curtime = time.time()
+    sieve_0_workload.regenerate_by_workload(column, prelogfile)
+    print("sieve-0.1 regenerate by workload time is {} s".format(time.time() - curtime))
     args.partition_num = 10000
     sieve_1 = RootLakeIndex(datasetdir, [column])
     curtime = time.time()
     sieve_1.generateIndexes("sieve-1")
     print("sieve-1 initialization time is {} s".format(time.time() - curtime))
+    sieve_1_workload = copy.deepcopy(sieve_1)
+    curtime = time.time()
+    sieve_1_workload.regenerate_by_workload(column, prelogfile)
+    print("sieve-1 regenerate by workload time is {} s".format(time.time() - curtime))
     args.partition_num = 100000
     sieve_10 = RootLakeIndex(datasetdir, [column])
     curtime = time.time()
     sieve_10.generateIndexes("sieve-10")
     print("sieve-10 initialization time is {} s".format(time.time() - curtime))
+    sieve_10_workload = copy.deepcopy(sieve_10)
+    curtime = time.time()
+    sieve_10_workload.regenerate_by_workload(column, prelogfile)
+    print("sieve-1 regenerate by workload time is {} s".format(time.time() - curtime))
     fitingtree = FIT(datasetdir, [column])
     curtime = time.time()
     fitingtree.generateIndexes()
@@ -47,13 +60,13 @@ def compareCurDataset(datasetdir, column, prelogfile):
     serch_times = [0] * indexnum
     search_exp_num, curselect = 0, ""
     for line in f:
-        print("query : {}".format(search_exp_num))
         if "selectivity" in line:
             if search_exp_num != 0:
                 print(
-                    "for dataset {}, column {}, {} rangesearch, minmax-sieve0.1-sieve1-sieve10 avg blks is {}, opt is {}, search time is {}".format(
-                        curselect, datasetdir, column, [v / search_exp_num for v in search_blks],
-                        search_blks[-1] / search_exp_num,
+                    "for dataset {}, column {}\n, {} rangesearch, minmax-sieve0.1-sieve1-sieve10 avg blks is {}\n, workload aware sieve is {}, opt is {}, search time is {}".format(
+                        curselect, datasetdir, column, [v / search_exp_num for v in search_blks[:4]],
+                        [v / search_exp_num for v in search_blks[5:]],
+                        search_blks[4] / search_exp_num,
                         [v / search_exp_num for v in serch_times]
                     ))
                 search_blks = [0] * indexnum
@@ -102,6 +115,23 @@ def compareCurDataset(datasetdir, column, prelogfile):
             serch_times[4] += time.time() - curtime
             search_blks[4] += len(fitingans)
 
+
+            # 更新后sieve查询
+            curtime = time.time()
+            sieve_0_workload_ans = sieve_0_workload.range_search(searchrange, column)
+            serch_times[5] += time.time() - curtime
+            search_blks[5] += len(sieve_0_workload_ans)
+
+            curtime = time.time()
+            sieve_1_workload_ans = sieve_1_workload.range_search(searchrange, column)
+            serch_times[6] += time.time() - curtime
+            search_blks[6] += len(sieve_1_workload_ans)
+
+            curtime = time.time()
+            sieve_10_workload_ans = sieve_10_workload.range_search(searchrange, column)
+            serch_times[7] += time.time() - curtime
+            search_blks[7] += len(sieve_10_workload_ans)
+
             # 正确性检查
             for rg in fitingans:
                 if rg not in minmaxans:
@@ -124,16 +154,30 @@ def compareCurDataset(datasetdir, column, prelogfile):
                     print("optimizeRG:" + str(fitingans))
                     print("sieve_10_ans:" + str(sieve_10_ans))
                     break
-
-
+                if rg not in sieve_0_workload_ans:
+                    print("sieve_0_workload_ans error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("sieve_10_ans:" + str(sieve_10_ans))
+                    break
+                if rg not in sieve_1_workload_ans:
+                    print("sieve_1_workload_ans error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("sieve_10_ans:" + str(sieve_10_ans))
+                    break
+                if rg not in sieve_10_workload_ans:
+                    print("sieve_10_workload_ans error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("sieve_10_ans:" + str(sieve_10_ans))
+                    break
 
 
 
     if search_exp_num != 0:
         print(
-            "for dataset {}, column {}, point search, minmax-sieve0.1-sieve1-sieve10 avg blks is {}, opt is {}, search time is {}".format(
-                datasetdir, column, [v / search_exp_num for v in search_blks],
-                search_blks[-1] / search_exp_num,
+            "for dataset {}, column {},\n point search, minmax-sieve0.1-sieve1-sieve10 avg blks is {}\n, workload aware sieve is {}, opt is {}, search time is {}".format(
+                datasetdir, column, [v / search_exp_num for v in search_blks[0:4]],
+                [v / search_exp_num for v in search_blks[5:]],
+                search_blks[4] / search_exp_num,
                 [v / search_exp_num for v in serch_times]
             ))
     f.close()
@@ -174,7 +218,7 @@ if __name__=="__main__":
 
     directorys = ["../../../dataset/data/wiki/"]
     columns = ["pagecount"]
-    prelogs = ["./prelogs/wiki_aware.workload"]
+    prelogs = ["./prelogs/wiki_aware_10-50.workload"]
 
     errors = [100]
     for i in range(len(directorys)):

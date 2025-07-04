@@ -238,7 +238,7 @@ def gen_workload_opt(directory, column):
     while curindex < datal:
         _key = data_list[curindex]
         _len = len(kvmap[_key])
-        print("key is:{};optlen is:{}".format(_key, _len))
+        print("key is:{}".format(_key))
         curindex += step
 
 
@@ -266,5 +266,5 @@ if __name__=="__main__":
     # gen_range_workload("/mydata/bigdata/data/wikipedia/", "pagecount")
     # gen_uniform_range_workload("../dataset/data/wiki/", "pagecount")
 
-    generate_query_clustered("../dataset/data/wiki/", "pagecount", selectivity=0.000001, randomseed=0, cluster_amount=50,
-                             queries_in_each_cluster=10, percentage=1)
+    generate_query_clustered("../dataset/data/wiki/", "pagecount", selectivity=0.000001, randomseed=0, cluster_amount=10,
+                             queries_in_each_cluster=50, percentage=1)

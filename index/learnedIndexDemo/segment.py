@@ -62,6 +62,9 @@ class Segment:
         self.block_density = block_cardinality / key_cardinality
 
     def build_middle_layer(self, partition_num, num_of_row_groups):
+        # 先将0partition num看作1，因为这种情况下其实不需要创建partition即可以进行过滤
+        if partition_num == 0:
+            partition_num = 1
         # todo   only selectivity -> tradeoff scan cost && filter ability
         self.sub_segment_size = max(int((self.segment_range[1] - self.segment_range[0] + 1) / partition_num), 1)
         sub_segment_num = math.ceil((self.segment_range[1] - self.segment_range[0] + 1) / self.sub_segment_size)

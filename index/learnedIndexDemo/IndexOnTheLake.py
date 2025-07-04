@@ -65,6 +65,13 @@ class RootLakeIndex:
     def insert(self, _value, rgid, column, file):
         self.lakeindexs[column][file].update(_value, rgid)
 
+    def regenerate_by_workload(self, column, prelogfile):
+        self.directory = self.directory if self.directory.endswith("/") else self.directory + "/"
+        files = os.listdir(self.directory)
+        files = [self.directory + _ for _ in files]
+        for file in files:
+            self.lakeindexs[column][file].workload_aware_update(prelogfile)
+
 class LakeIndex:
     def __init__(self, column, file, dump_path):
         self.column = column
@@ -237,6 +244,39 @@ class LakeIndex:
                     datas[record].setall(0)
                 datas[record][row_group_index] = 1
         return datas, num_of_row_groups
+
+    def workloadRegenerateParquet(self, segs):
+        # datas = {seg:{value:rowgroup}}
+        datas = {}
+        rgs = set()
+        for seg in segs:
+            datas[seg] = {}
+            for subseg in seg.sub_segments:
+                rgs = rgs.union(subseg.get_row_group_set())
+        # get files
+        # read data {column:{value:rowGroup}} todo: only numerical type
+        # data {}
+        table = pp.ParquetFile(self.file)
+        num_of_row_groups = table.num_row_groups
+        real_num_of_row_groups = self.segments[0].sub_segments[0].num_of_blocks()
+        for row_group_index in rgs:
+            if row_group_index >= num_of_row_groups:
+                continue
+            row_group_contents = table.read_row_group(row_group_index, columns=[self.column])
+            for record in row_group_contents.column(self.column):
+                if str(record) == 'None':
+                    continue
+                record = getRecord(record)
+                for seg in segs:
+                    if record < seg.segment_range[0] or record > seg.segment_range[1]:
+                        continue
+                    if record not in datas[seg]:
+                        datas[seg][record] = bitarray(real_num_of_row_groups)
+                        datas[seg][record].setall(0)
+                    datas[seg][record][row_group_index] = 1
+                    break
+
+        return datas, real_num_of_row_groups
 
     def insertParquet(self, segindex):
         """
@@ -515,11 +555,7 @@ class LakeIndex:
                         self.insertnumaftreg = 0
                 break
 
-
-
-
-
-    def regenerate_target_seg(self, seg, partition_num):
+    def regenerate_target_segs(self, segs, workload_partition):
         """
          遍历segement对应的parquet块
          :return:
@@ -528,11 +564,40 @@ class LakeIndex:
          _max：self.file中self.column属性的最大值
          num_of_row_groups：self.file中行组的个数
          """
-        data, num_of_row_groups = self.insertParquet(self.segments.index(seg))
-        seg.build_middle_layer(partition_num, num_of_row_groups)
-        for key in range(seg.segment_range[0], seg.segment_range[-1]):
-            seg.sub_segments[seg.find_subsegment_idx(key)].row_groups |= data[key]
+        cur_time = time.time()
+        data, num_of_row_groups = self.workloadRegenerateParquet(segs)
+        print("obtain reading regenerate parquet time is {} s".format(time.time() - cur_time))
 
+        cur_time = time.time()
+        for seg in segs:
+            seg.build_middle_layer(workload_partition[seg], num_of_row_groups)
+            for key in data[seg].keys():
+                seg.sub_segments[seg.find_subsegment_idx(key)].row_groups |= data[seg][key]
+        print("obtain assigning block time is {} s".format(time.time() - cur_time))
+            # for key in range(seg.segment_range[0], seg.segment_range[-1]):
+            #     if key in data[seg]:
+            #         seg.sub_segments[seg.find_subsegment_idx(key)].row_groups |= data[seg][key]
+
+    def _obtain_workload_feature(self, prelogfile):
+        # access_feature: recorded with files
+        workload_inf = {}
+        for seg in self.segments:
+            workload_inf[seg] = 0
+        f = open(prelogfile, "r+", encoding="UTF-8")
+        for line in f:
+            if "selectivity" in line:
+                continue
+            elif "range" in line or "point" in line:
+                tempv = line.strip().split(":")[1]
+                if "range" in line:
+                    searchrange = [int(tempv.split(",")[0]), int(tempv.split(",")[1])]
+                else:
+                    searchrange = [int(tempv), int(tempv)]
+            for seg in self.segments:
+                if seg.intersect(searchrange[0], searchrange[1]):
+                    workload_inf[seg] += 1
+        f.close()
+        return workload_inf
 
     def assign_partition_num(self, segs, workload_inf, left_partition_num):
         # estimate segments best-suited partition_num
@@ -544,26 +609,43 @@ class LakeIndex:
                 workload_based_score[seg] = 0
             else:
                 # score to be optimized (slope, access_freq, block_num, relative_width)
-                workload_based_score[seg] = workload_inf[seg] * seg.slope * seg.get_rowgroups().count(
-                    1) * seg.seg_range()
+                # workload_based_score[seg] = workload_inf[seg] * seg.slope * seg.get_rowgroups().count(
+                #     1) * seg.seg_range()
+                workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1)
                 total_workload_score += workload_based_score[seg]
 
         # assign partition_num
         # not accessed seg
         workload_partition = {}
-        for seg in self.segments:
-            workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
+        # for seg in segs:
+        #     workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
+
+        # # 策略2
+        # # ideal partition num
+        ideal_segs = set()
+        for seg in segs:
+            re_assgigned_partition_num = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
+            ideal_partition_num = int((seg.segment_range[-1] - seg.segment_range[0]) * seg.slope)
+            if re_assgigned_partition_num > ideal_partition_num:
+                ideal_segs.add(seg)
+                workload_partition[seg] = ideal_partition_num
+                left_partition_num -= ideal_partition_num
+                total_workload_score -= workload_based_score[seg]
+        for seg in segs:
+            if seg not in ideal_segs:
+                workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
 
         # filter segments need to be updated (greedy)
         # sort by number of changed partitions
         segs_by_update_degree = [seg for seg, p in
-                                 sorted(workload_partition.items(), key=lambda item: item[1] - item[0].partition_num())]
+                                 sorted(workload_partition.items(), key=lambda item: abs(item[1] - item[0].partition_num()))]
 
         return segs_by_update_degree, workload_partition
 
     # simple way
     # (sampling?) workload_inf:{seg_access_freq:{seg:freq}}
-    def workload_aware_update(self, workload_inf):
+    def workload_aware_update(self, prelogfile):
+        workload_inf = self._obtain_workload_feature(prelogfile=prelogfile)
         left_partition_num = args.partition_num
         segs_by_update_degree, workload_partition = self.assign_partition_num(self.segments, workload_inf, left_partition_num)
 
@@ -572,20 +654,24 @@ class LakeIndex:
             if len(segs_by_update_degree) == 0:
                 break
 
-            seg = segs_by_update_degree.pop(0)
-            if abs(seg.get_rowgroups().count(1) - workload_partition[seg]) < args.p_num_change_threshold * args.partition_num:
+            # seg = segs_by_update_degree.pop(0)
+            # if abs(seg.partition_num() - workload_partition[seg]) < args.p_num_change_threshold * args.partition_num:
+            if abs(segs_by_update_degree[0].partition_num() - workload_partition[segs_by_update_degree[0]]) < 1:
                 # reassign
-                left_partition_num -= seg.get_rowgroups().count(1)
+                left_partition_num -= segs_by_update_degree[0].partition_num()
+                segs_by_update_degree.pop(0)
                 segs_by_update_degree, workload_partition = self.assign_partition_num(segs_by_update_degree, workload_inf, left_partition_num)
             else:
                 break
 
         # if benefit
-        if self.segments_regenerate_benefit(workload_inf, segs_by_update_degree, workload_partition) > args.benefit_improvement * self.segments_regenerate_cost(segs_by_update_degree, workload_partition):
-
-            # regenerate
-            for seg in segs_by_update_degree:
-                self.regenerate_target_seg(seg, workload_partition[seg])
+        # regenerate
+        self.regenerate_target_segs(segs_by_update_degree ,workload_partition)
+        # if self.segments_regenerate_benefit(workload_inf, segs_by_update_degree, workload_partition) > args.benefit_improvement * self.segments_regenerate_cost(segs_by_update_degree, workload_partition):
+        #
+        #     # regenerate
+        #     for seg in segs_by_update_degree:
+        #         self.regenerate_target_seg(seg, workload_partition[seg])
 
     def segments_regenerate_cost(self, segs, workload_partition):
         cost = 0
