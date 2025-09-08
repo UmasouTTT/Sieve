@@ -48,7 +48,7 @@ def gen_workload(directory, column):
 def _obtain_data(directory, column):
     files = os.listdir(directory)
     files = [directory + _ for _ in files]
-    recordmap = {}
+    individal_data = set()
     all_data = []
     for file in files:
         table = pp.ParquetFile(file)
@@ -61,10 +61,8 @@ def _obtain_data(directory, column):
                     continue
                 record = getRecord(record)
                 all_data.append(record)
-                if record not in recordmap:
-                    recordmap[record] = set()
-                recordmap[record].add(file + "_" + str(row_group_index))
-    return sorted(recordmap), recordmap, sorted(all_data)
+                individal_data.add(record)
+    return sorted(list(individal_data)), sorted(all_data)
 
 
 def _real_center(data, target):
@@ -110,13 +108,13 @@ def generate_query_clustered(file, directory, column, selectivities=[0.00001], r
                              queries_in_each_cluster=10, percentage=1):
 
     random.seed(randomseed)
-    data_list, recordmap, all_data = _obtain_data(directory, column)
+    data_list, all_data = _obtain_data(directory, column)
     # print("Data range is {}-{}".format(data_list[0], data_list[-1]))
 
     queries = []
 
     for selectivity in selectivities:
-        if selectivity == 0.0000001:
+        if selectivity <= 0.0000001:
             print("selectivity point start")
             file.write("selectivity point start\n")
         else:
@@ -131,14 +129,14 @@ def generate_query_clustered(file, directory, column, selectivities=[0.00001], r
             center = random.choice(data_list)
             cluster_center.append(center)
 
-            range_size = selectivity * len(data_list)
+            range_size = selectivity * len(all_data)
             range_lower = all_data[max(all_data.index(center) - int(range_size / 2), 0)]
             range_upper = all_data[min(all_data.index(center) + int(range_size / 2), len(all_data) - 1)]
             # query_range = random.randrange(len(all_data) - 1)
             # range_lower = max(center - int(query_range/2), 0)
             # range_upper = min(center + int(query_range/2), all_data[-1])
 
-            sigma = selectivity * len(data_list)
+            sigma = selectivity * len(all_data)
 
             # for each query
             for k in range(queries_in_each_cluster):
@@ -165,10 +163,10 @@ def generate_query_clustered(file, directory, column, selectivities=[0.00001], r
                         lower1D, upper1D = upper1D, lower1D
                     queries.append([lower1D, upper1D])
 
-                curset = set()
-                for i in range(lower1D, upper1D + 1):
-                    if i in recordmap:
-                        curset = curset.union(recordmap[i])
+                # curset = set()
+                # for i in range(lower1D, upper1D + 1):
+                #     if i in recordmap:
+                #         curset = curset.union(recordmap[i])
 
                 # print("range:{},{},{}".format(lower1D, upper1D, len(curset)))
                 print("range:{},{}".format(lower1D, upper1D))
@@ -278,20 +276,20 @@ if __name__=="__main__":
 
     directory = "/mydata/Dataset_bak/Maps/"
     f = open("./maps_workloadAware.workload", "w+")
-    generate_query_clustered(f, directory, "lon", selectivities=[0.00001, 0.0001, 0.001, 0.0000001], randomseed=0, cluster_amount=20,
+    generate_query_clustered(f, directory, "lon", selectivities=[0.000001, 0.000001, 0.00001, 0.0000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
 
 
     directory = "/mydata/Dataset_bak/StoreSales/"
     f = open("./storesales_workloadAware.workload", "w+")
-    generate_query_clustered(f, directory, "lon", selectivity=[0.00001, 0.0001, 0.001, 0.0000001], randomseed=0, cluster_amount=20,
+    generate_query_clustered(f, directory, "lon", selectivity=[0.000001, 0.000001, 0.00001, 0.0000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
 
 
     directory = "/mydata/Dataset_bak/Maps/"
     f = open("./maps_workloadAware.workload", "w+")
-    generate_query_clustered(f, directory, "lon", selectivity=[0.00001, 0.0001, 0.001, 0.0000001], randomseed=0, cluster_amount=20,
+    generate_query_clustered(f, directory, "lon", selectivity=[0.000001, 0.000001, 0.00001, 0.0000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
