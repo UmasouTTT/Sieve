@@ -191,37 +191,103 @@ def parquets2csvs(parquetdir, csvdir):
         df = parquet_file.read().to_pandas()
         df.to_csv('{}{}.csv'.format(csvdir, parquetfile.split(".")[0]), index=False)
 
+def getcuckooinfo(cuckoologdir):
+    files = os.listdir(cuckoologdir)
+    indexsize = 0
+    indexinittime = 0
+    blknums = [0] * 4
+    searchtimes = [0] * 4
+    for file in files:
+        f = open(cuckoologdir + file, "r+", encoding="UTF-8")
+        _index = 0
+        for line in f:
+            if "byte_size is" in line:
+                indexsize += float(line.strip().split(":")[1].strip())
+            if "cuckoo create time" in line:
+                indexinittime += float(line.strip().split(":")[1].strip())
+            if "avg blk num is" in line:
+                blknums[_index] += float(line.strip().split(":")[1].strip())
+            if "avg search time is" in line:
+                searchtimes[_index] += float(line.strip().split(":")[1].strip())
+                _index += 1
+        f.close()
+    print("cuckoo index init time is {}, size is {}, avg blk num is {}, avg search time is {}".
+          format(indexinittime, indexsize, blknums, searchtimes))
+
 if __name__=="__main__":
-    # current_path = os.getcwd()
-    # directorys = ["../../../dataset/StoreSales/",
-    #               "../../../dataset/Wikipedia/",
-    #               "../../../dataset/Maps/"]
-    # columns = ["ss_ticket_number", "pagecount", "lon"]
-    # prelogs = ["./prelogs/store_sales_100.workload",
-    #            "./prelogs/wiki.workload",
-    #            "./prelogs/maps.workload"]
-    # cuckoo_scripts = ["./runstoresales.sh",
-    #                   "./runwiki.sh",
-    #                   "./runmaps.sh"]
-    # cuckoo_workloads = ["../../../cuckoo-index/searchlogs/store_sales_100.workload",
-    #                     "../../../cuckoo-index/searchlogs/wiki.workload",
-    #                     "../../../cuckoo-index/searchlogs/maps.workload"]
-    # cuckoo_datadir = ["../../../cuckoo-index/storesales/",
-    #            "../../../cuckoo-index/wiki/",
-    #            "../../../cuckoo-index/maps/"]
-    # cuckoo_logdir = ["../../../cuckoo-index/sslog/",
-    #                   "../../../cuckoo-index/wikilog/",
-    #                   "../../../cuckoo-index/mapslog/"]
-    #
-    # errors = [100, 100, 70000]
+    current_path = os.getcwd()
+    directorys = ["/mydata/Dataset_bak/StoreSales/",
+                  "/mydata/Dataset_bak/Wikipedia/",
+                  "/mydata/Dataset_bak/Maps/",
+                  "/mydata/Dataset_bak/StoreSales/",
+                  "/mydata/Dataset_bak/Wikipedia/",
+                  "/mydata/Dataset_bak/Maps/"
+                  ]
 
+    columns = ["ss_ticket_number", "pagecount", "lon", "ss_ticket_number", "pagecount", "lon"]
 
-    directorys = ["../../../dataset/data/wiki/"]
-    columns = ["pagecount"]
-    prelogs = ["./prelogs/wiki_aware_10-50.workload"]
+    prelogs = ["./prelogs/store_sales_100.workload",
+               "./prelogs/wiki.workload",
+               "./prelogs/maps.workload",
+               "./prelogs/store_sales_workloadAware.workload",
+               "./prelogs/wiki_workloadAware.workload",
+               "./prelogs/maps_workloadAware.workload"
+               ]
 
-    errors = [100]
+    cuckoo_scripts = ["./runstoresales.sh",
+                      "./runwiki.sh",
+                      "./runmaps.sh",
+                      "./runstoresales_workload.sh",
+                      "./runwiki_workload.sh",
+                      "./runmaps_workload.sh"
+                      ]
+
+    cuckoo_workloads = ["../../../cuckoo-index/searchlogs/store_sales_100.workload",
+                        "../../../cuckoo-index/searchlogs/wiki.workload",
+                        "../../../cuckoo-index/searchlogs/maps.workload",
+                        "../../../cuckoo-index/searchlogs/store_sales_workloadAware.workload",
+                        "../../../cuckoo-index/searchlogs/wiki_workloadAware.workload",
+                        "../../../cuckoo-index/searchlogs/maps_workloadAware.workload"
+                        ]
+
+    cuckoo_datadir = ["../../../cuckoo-index/storesales/",
+                      "../../../cuckoo-index/wiki/",
+                      "../../../cuckoo-index/maps/",
+                      "../../../cuckoo-index/storesales/",
+                      "../../../cuckoo-index/wiki/",
+                      "../../../cuckoo-index/maps/"
+                      ]
+
+    cuckoo_logdir = ["../../../cuckoo-index/sslog/",
+                     "../../../cuckoo-index/wikilog/",
+                     "../../../cuckoo-index/mapslog/",
+                     "../../../cuckoo-index/ssworkloadlog/",
+                     "../../../cuckoo-index/wikiworkloadlog/",
+                     "../../../cuckoo-index/mapsworkloadlog/"
+                     ]
+
+    errors = [100, 100, 70000]
     for i in range(len(directorys)):
         print("test on column {}".format(columns[i]))
         args.segment_error = errors[i]
         compareCurDataset(directorys[i], columns[i], prelogs[i])
+        parquets2csvs(directorys[i], cuckoo_datadir[i])
+        shutil.copy2(prelogs[i], cuckoo_workloads[i])
+        if not os.path.exists(cuckoo_logdir[i]):
+            os.makedirs(cuckoo_logdir[i])
+        os.chdir("../../../cuckoo-index/")
+        os.system("chmod +x {}".format(cuckoo_scripts[i]))
+        os.system("{} > temp.log 2>&1".format(cuckoo_scripts[i]))
+        os.chdir(current_path)
+        getcuckooinfo(cuckoo_logdir[i])
+
+    #
+    # directorys = ["../../../dataset/data/wiki/"]
+    # columns = ["pagecount"]
+    # prelogs = ["./prelogs/wiki_aware_10-50.workload"]
+    #
+    # errors = [100]
+    # for i in range(len(directorys)):
+    #     print("test on column {}".format(columns[i]))
+    #     args.segment_error = errors[i]
+    #     compareCurDataset(directorys[i], columns[i], prelogs[i])
