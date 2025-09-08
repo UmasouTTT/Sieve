@@ -276,21 +276,21 @@ if __name__=="__main__":
     # gen_uniform_range_workload("../dataset/data/wiki/", "pagecount")
 
 
-    directory = "/mydata/Dataset_bak/Maps"
+    directory = "/mydata/Dataset_bak/Maps/"
     f = open("./maps_workloadAware.workload", "w+")
     generate_query_clustered(f, directory, "lon", selectivities=[0.00001, 0.0001, 0.001, 0.0000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
 
 
-    directory = "/mydata/Dataset_bak/StoreSales"
+    directory = "/mydata/Dataset_bak/StoreSales/"
     f = open("./storesales_workloadAware.workload", "w+")
     generate_query_clustered(f, directory, "lon", selectivity=[0.00001, 0.0001, 0.001, 0.0000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
 
 
-    directory = "/mydata/Dataset_bak/Maps"
+    directory = "/mydata/Dataset_bak/Maps/"
     f = open("./maps_workloadAware.workload", "w+")
     generate_query_clustered(f, directory, "lon", selectivity=[0.00001, 0.0001, 0.001, 0.0000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
