@@ -106,7 +106,7 @@ def _real_center(data, target):
 #     return skewed_queries
 
 
-def generate_query_clustered(file, directory, column, selectivity=0.00001, randomseed=0, cluster_amount=50,
+def generate_query_clustered(file, directory, column, selectivities=[0.00001], randomseed=0, cluster_amount=50,
                              queries_in_each_cluster=10, percentage=1):
 
     random.seed(randomseed)
@@ -115,57 +115,64 @@ def generate_query_clustered(file, directory, column, selectivity=0.00001, rando
 
     queries = []
 
+    for selectivity in selectivities:
+        if selectivity == 0.0000001:
+            print("selectivity point start")
+            file.write("selectivity point start\n")
+        else:
+            print("selectivity {} start".format(selectivity))
+            file.write("selectivity {} start\n".format(selectivity))
     # for each cluster
-    for i in range(cluster_amount):
+        for i in range(cluster_amount):
 
-        # determin the cluster center on each dimension
-        cluster_center = []
+            # determin the cluster center on each dimension
+            cluster_center = []
 
-        center = random.choice(data_list)
-        cluster_center.append(center)
+            center = random.choice(data_list)
+            cluster_center.append(center)
 
-        range_size = selectivity * len(data_list)
-        range_lower = all_data[max(all_data.index(center) - int(range_size / 2), 0)]
-        range_upper = all_data[min(all_data.index(center) + int(range_size / 2), len(all_data) - 1)]
-        # query_range = random.randrange(len(all_data) - 1)
-        # range_lower = max(center - int(query_range/2), 0)
-        # range_upper = min(center + int(query_range/2), all_data[-1])
+            range_size = selectivity * len(data_list)
+            range_lower = all_data[max(all_data.index(center) - int(range_size / 2), 0)]
+            range_upper = all_data[min(all_data.index(center) + int(range_size / 2), len(all_data) - 1)]
+            # query_range = random.randrange(len(all_data) - 1)
+            # range_lower = max(center - int(query_range/2), 0)
+            # range_upper = min(center + int(query_range/2), all_data[-1])
 
-        sigma = selectivity * len(data_list)
+            sigma = selectivity * len(data_list)
 
-        # for each query
-        for k in range(queries_in_each_cluster):
+            # for each query
+            for k in range(queries_in_each_cluster):
 
-            # determine if to let this query dimension invalid by percentage (i.e., cover the entire domain)
-            possibility = random.uniform(0, 1)
-            if possibility > percentage:
-                lower1D = data_list[0]
-                upper1D = data_list[-1]
-                queries.append([lower1D, upper1D])
-            else:
-                # determin the lower bound
-                lower1D = int(random.gauss(range_lower, sigma))
-                upper1D = int(random.gauss(range_upper, sigma))
-                if lower1D <= data_list[0]:
+                # determine if to let this query dimension invalid by percentage (i.e., cover the entire domain)
+                possibility = random.uniform(0, 1)
+                if possibility > percentage:
                     lower1D = data_list[0]
-                if lower1D >= data_list[-1]:
-                    lower1D = data_list[-1]
-                if upper1D <= data_list[0]:
-                    upper1D = data_list[0]
-                if upper1D >= data_list[-1]:
                     upper1D = data_list[-1]
-                if lower1D > upper1D:
-                    lower1D, upper1D = upper1D, lower1D
-                queries.append([lower1D, upper1D])
+                    queries.append([lower1D, upper1D])
+                else:
+                    # determin the lower bound
+                    lower1D = int(random.gauss(range_lower, sigma))
+                    upper1D = int(random.gauss(range_upper, sigma))
+                    if lower1D <= data_list[0]:
+                        lower1D = data_list[0]
+                    if lower1D >= data_list[-1]:
+                        lower1D = data_list[-1]
+                    if upper1D <= data_list[0]:
+                        upper1D = data_list[0]
+                    if upper1D >= data_list[-1]:
+                        upper1D = data_list[-1]
+                    if lower1D > upper1D:
+                        lower1D, upper1D = upper1D, lower1D
+                    queries.append([lower1D, upper1D])
 
-            curset = set()
-            for i in range(lower1D, upper1D + 1):
-                if i in recordmap:
-                    curset = curset.union(recordmap[i])
+                curset = set()
+                for i in range(lower1D, upper1D + 1):
+                    if i in recordmap:
+                        curset = curset.union(recordmap[i])
 
-            # print("range:{},{},{}".format(lower1D, upper1D, len(curset)))
-            print("range:{},{}".format(lower1D, upper1D))
-            f.write("range:{},{}\n".format(lower1D, upper1D))
+                # print("range:{},{},{}".format(lower1D, upper1D, len(curset)))
+                print("range:{},{}".format(lower1D, upper1D))
+                file.write("range:{},{}\n".format(lower1D, upper1D))
 
     # return queries
     return
@@ -271,62 +278,20 @@ if __name__=="__main__":
 
     directory = "/mydata/Dataset_bak/Maps"
     f = open("./maps_workloadAware.workload", "w+")
-    f.write("selectivity 1e-05 start\n")
-    print("selectivity 1e-05 start\n")
-    generate_query_clustered(f, directory, "lon", selectivity=0.00001, randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    f.write("selectivity 0.0001 start\n")
-    print("selectivity 0.0001 start\n")
-    generate_query_clustered(f, directory, "lon", selectivity=0.0001, randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    f.write("selectivity 0.001 start\n")
-    print("selectivity 0.001 start\n")
-    generate_query_clustered(f, directory, "lon", selectivity=0.001, randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    f.write("sselectivity point start\n")
-    print("sselectivity point start\n")
-    generate_query_clustered(f, directory, "lon", selectivity=0.0000001, randomseed=0, cluster_amount=20,
+    generate_query_clustered(f, directory, "lon", selectivities=[0.00001, 0.0001, 0.001, 0.0000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
 
 
     directory = "/mydata/Dataset_bak/StoreSales"
     f = open("./storesales_workloadAware.workload", "w+")
-    f.write("selectivity 1e-05 start\n")
-    print("selectivity 1e-05 start\n")
-    generate_query_clustered(f, directory, "lon", selectivity=0.00001, randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    f.write("selectivity 0.0001 start\n")
-    print("selectivity 0.0001 start\n")
-    generate_query_clustered(f, directory, "lon", selectivity=0.0001, randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    f.write("selectivity 0.001 start\n")
-    print("selectivity 0.001 start\n")
-    generate_query_clustered(f, directory, "lon", selectivity=0.001, randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    f.write("sselectivity point start\n")
-    print("sselectivity point start\n")
-    generate_query_clustered(f, directory, "lon", selectivity=0.0000001, randomseed=0, cluster_amount=20,
+    generate_query_clustered(f, directory, "lon", selectivity=[0.00001, 0.0001, 0.001, 0.0000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
 
 
     directory = "/mydata/Dataset_bak/Maps"
     f = open("./maps_workloadAware.workload", "w+")
-    f.write("selectivity 1e-05 start\n")
-    print("selectivity 1e-05 start\n")
-    generate_query_clustered(f, directory, "lon", selectivity=0.00001, randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    f.write("selectivity 0.0001 start\n")
-    print("selectivity 0.0001 start\n")
-    generate_query_clustered(f, directory, "lon", selectivity=0.0001, randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    f.write("selectivity 0.001 start\n")
-    print("selectivity 0.001 start\n")
-    generate_query_clustered(f, directory, "lon", selectivity=0.001, randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    f.write("selectivity point start\n")
-    print("sselectivity point start\n")
-    generate_query_clustered(f, directory, "lon", selectivity=0.0000001, randomseed=0, cluster_amount=20,
+    generate_query_clustered(f, directory, "lon", selectivity=[0.00001, 0.0001, 0.001, 0.0000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
