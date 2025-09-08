@@ -76,42 +76,42 @@ def _real_center(data, target):
 
 
 
-def gen_uniform_range_workload(directory, column, num_center=5, num_queries=50, selectivities=[0.00001, 0.0001, 0.001]):
-    data_list, recordmap, all_data = _obtain_data(directory, column)
-    print("Data range is {}-{}".format(data_list[0], data_list[-1]))
-    sizel = len(all_data)
-    print("sizel is {}, cardinality is {}".format(sizel, len(data_list)))
-    print("start fit Gauss model with {} gauss centers...".format(num_center))
-    gmm = GaussianMixture(n_components=num_center, random_state=6)
-    gmm.fit(np.array(all_data).reshape(-1, 1))
-    centers = gmm.means_.flatten()
-    centers = [_real_center(all_data, _) for _ in centers]
-    print("finish fitting! centers are: {}".format(centers))
+# def gen_uniform_range_workload(directory, column, num_center=5, num_queries=50, selectivities=[0.00001, 0.0001, 0.001]):
+#     data_list, recordmap, all_data = _obtain_data(directory, column)
+#     print("Data range is {}-{}".format(data_list[0], data_list[-1]))
+#     sizel = len(all_data)
+#     print("sizel is {}, cardinality is {}".format(sizel, len(data_list)))
+#     print("start fit Gauss model with {} gauss centers...".format(num_center))
+#     gmm = GaussianMixture(n_components=num_center, random_state=6)
+#     gmm.fit(np.array(all_data).reshape(-1, 1))
+#     centers = gmm.means_.flatten()
+#     centers = [_real_center(all_data, _) for _ in centers]
+#     print("finish fitting! centers are: {}".format(centers))
+#
+#     skewed_queries = []
+#     for _ in range(num_queries):
+#         center = random.choice(centers)
+#         range_size = random.choice(selectivities) * len(data_list)
+#         range_start = all_data[max(all_data.index(center) - int(range_size/2), 0)]
+#         range_end = all_data[min(all_data.index(center) + int(range_size/2), sizel-1)]
+#
+#         skewed_queries.append((range_start, range_end))
+#
+#         curset = set()
+#         for i in range(range_start, range_end + 1):
+#             if i in recordmap:
+#                 curset = curset.union(recordmap[i])
+#         print("range:{},{},{}".format(range_start, range_end, len(curset)))
+#
+#     return skewed_queries
 
-    skewed_queries = []
-    for _ in range(num_queries):
-        center = random.choice(centers)
-        range_size = random.choice(selectivities) * len(data_list)
-        range_start = all_data[max(all_data.index(center) - int(range_size/2), 0)]
-        range_end = all_data[min(all_data.index(center) + int(range_size/2), sizel-1)]
 
-        skewed_queries.append((range_start, range_end))
-
-        curset = set()
-        for i in range(range_start, range_end + 1):
-            if i in recordmap:
-                curset = curset.union(recordmap[i])
-        print("range:{},{},{}".format(range_start, range_end, len(curset)))
-
-    return skewed_queries
-
-
-def generate_query_clustered(directory, column, selectivity=0.00001, randomseed=0, cluster_amount=50,
+def generate_query_clustered(file, directory, column, selectivity=0.00001, randomseed=0, cluster_amount=50,
                              queries_in_each_cluster=10, percentage=1):
 
     random.seed(randomseed)
     data_list, recordmap, all_data = _obtain_data(directory, column)
-    print("Data range is {}-{}".format(data_list[0], data_list[-1]))
+    # print("Data range is {}-{}".format(data_list[0], data_list[-1]))
 
     queries = []
 
@@ -163,7 +163,9 @@ def generate_query_clustered(directory, column, selectivity=0.00001, randomseed=
                 if i in recordmap:
                     curset = curset.union(recordmap[i])
 
-            print("range:{},{},{}".format(lower1D, upper1D, len(curset)))
+            # print("range:{},{},{}".format(lower1D, upper1D, len(curset)))
+            print("range:{},{}".format(lower1D, upper1D))
+            f.write("range:{},{}\n".format(lower1D, upper1D))
 
     # return queries
     return
@@ -266,5 +268,65 @@ if __name__=="__main__":
     # gen_range_workload("/mydata/bigdata/data/wikipedia/", "pagecount")
     # gen_uniform_range_workload("../dataset/data/wiki/", "pagecount")
 
-    generate_query_clustered("../dataset/data/wiki/", "pagecount", selectivity=0.000001, randomseed=0, cluster_amount=10,
+
+    directory = "/mydata/Dataset_bak/Maps"
+    f = open("./maps_workloadAware.workload", "w+")
+    f.write("selectivity 1e-05 start\n")
+    print("selectivity 1e-05 start\n")
+    generate_query_clustered(f, directory, "lon", selectivity=0.00001, randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
+    f.write("selectivity 0.0001 start\n")
+    print("selectivity 0.0001 start\n")
+    generate_query_clustered(f, directory, "lon", selectivity=0.0001, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.write("selectivity 0.001 start\n")
+    print("selectivity 0.001 start\n")
+    generate_query_clustered(f, directory, "lon", selectivity=0.001, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.write("sselectivity point start\n")
+    print("sselectivity point start\n")
+    generate_query_clustered(f, directory, "lon", selectivity=0.0000001, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.close()
+
+
+    directory = "/mydata/Dataset_bak/StoreSales"
+    f = open("./storesales_workloadAware.workload", "w+")
+    f.write("selectivity 1e-05 start\n")
+    print("selectivity 1e-05 start\n")
+    generate_query_clustered(f, directory, "lon", selectivity=0.00001, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.write("selectivity 0.0001 start\n")
+    print("selectivity 0.0001 start\n")
+    generate_query_clustered(f, directory, "lon", selectivity=0.0001, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.write("selectivity 0.001 start\n")
+    print("selectivity 0.001 start\n")
+    generate_query_clustered(f, directory, "lon", selectivity=0.001, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.write("sselectivity point start\n")
+    print("sselectivity point start\n")
+    generate_query_clustered(f, directory, "lon", selectivity=0.0000001, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.close()
+
+
+    directory = "/mydata/Dataset_bak/Maps"
+    f = open("./maps_workloadAware.workload", "w+")
+    f.write("selectivity 1e-05 start\n")
+    print("selectivity 1e-05 start\n")
+    generate_query_clustered(f, directory, "lon", selectivity=0.00001, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.write("selectivity 0.0001 start\n")
+    print("selectivity 0.0001 start\n")
+    generate_query_clustered(f, directory, "lon", selectivity=0.0001, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.write("selectivity 0.001 start\n")
+    print("selectivity 0.001 start\n")
+    generate_query_clustered(f, directory, "lon", selectivity=0.001, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.write("selectivity point start\n")
+    print("sselectivity point start\n")
+    generate_query_clustered(f, directory, "lon", selectivity=0.0000001, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.close()
