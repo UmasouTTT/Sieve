@@ -175,6 +175,41 @@ def generate_query_clustered(file, directory, column, selectivities=[0.00001], r
     # return queries
     return
 
+def gen_range_workload_with_selectivity(file, directory, column, selectivities=[0.00001]):
+    """
+    较为均匀的范围查负载生成，因为照顾了域值范围内每个均匀的小范围，生成结果带opt索引的值
+    :param directory:
+    :param column:
+    :return:
+    """
+    # 生成这样的负载，列出所有唯一的值，选择度就是唯一值向后推的个数，然后选择500个查询。步长为切割为500份。
+    data_list, all_data = _obtain_data(directory, column)
+    sizel = len(all_data)
+    print("sizel is {}".format(sizel))
+    selectlen = [int(v * sizel) for v in selectivities]
+    workload = [[] for i in range(3)]
+    loopstep = int(sizel / 500)
+    print("loop step is {}".format(loopstep))
+    print("cur select step is {}".format(selectlen))
+    curstart = random.randint(0, loopstep-1)
+    while curstart < sizel:
+        curends = [min(curstart + v, sizel - 1) for v in selectlen]
+        for i in range(3):
+            workload[i].append([data_list[curstart], data_list[curends[i]]])
+        curstart += loopstep
+    for j in range(3):
+        selectivity = selectivities[j]
+        if selectivity <= 0.0000001:
+            print("selectivity point start")
+            file.write("selectivity point start\n")
+        else:
+            print("selectivity {} start".format(selectivity))
+            file.write("selectivity {} start\n".format(selectivity))
+
+        for i in range(len(workload[0])):
+            print("range:{},{}".format(workload[j][i][0], workload[j][i][1]))
+            file.write("range:{},{}\n".format(workload[j][i][0], workload[j][i][1]))
+
 
 
 def gen_range_workload(directory, column):
