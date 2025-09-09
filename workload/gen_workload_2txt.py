@@ -114,7 +114,7 @@ def generate_query_clustered(file, directory, column, selectivities=[0.00001], r
     queries = []
 
     for selectivity in selectivities:
-        if selectivity <= 0.0000001:
+        if selectivity <= 0.00000001:
             print("selectivity point start")
             file.write("selectivity point start\n")
         else:
@@ -311,20 +311,20 @@ if __name__=="__main__":
 
     directory = "/mydata/Maps/"
     f = open("./maps_workloadAware.workload", "w+")
-    generate_query_clustered(f, directory, "lon", selectivities=[0.000001, 0.000001, 0.00001, 0.0000001], randomseed=0, cluster_amount=20,
+    generate_query_clustered(f, directory, "lon", selectivities=[0.0000001, 0.000001, 0.00001, 0.00000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
 
 
     directory = "/mydata/StoreSales/"
     f = open("./storesales_workloadAware.workload", "w+")
-    generate_query_clustered(f, directory, "lon", selectivities=[0.000001, 0.000001, 0.00001, 0.0000001], randomseed=0, cluster_amount=20,
+    generate_query_clustered(f, directory, "lon", selectivities=[0.0000001, 0.000001, 0.00001, 0.00000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
 
 
     directory = "/mydata/Maps/"
     f = open("./maps_workloadAware.workload", "w+")
-    generate_query_clustered(f, directory, "lon", selectivities=[0.000001, 0.000001, 0.00001, 0.0000001], randomseed=0, cluster_amount=20,
+    generate_query_clustered(f, directory, "lon", selectivities=[0.0000001, 0.000001, 0.00001, 0.00000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
