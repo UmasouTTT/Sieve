@@ -318,13 +318,13 @@ if __name__=="__main__":
 
     directory = "/mydata/StoreSales/"
     f = open("./storesales_workloadAware.workload", "w+")
-    generate_query_clustered(f, directory, "lon", selectivities=[0.0000001, 0.000001, 0.00001, 0.00000001], randomseed=0, cluster_amount=20,
+    generate_query_clustered(f, directory, "ss_ticket_number", selectivities=[0.0000001, 0.000001, 0.00001, 0.00000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
 
 
-    directory = "/mydata/Maps/"
-    f = open("./maps_workloadAware.workload", "w+")
-    generate_query_clustered(f, directory, "lon", selectivities=[0.0000001, 0.000001, 0.00001, 0.00000001], randomseed=0, cluster_amount=20,
+    directory = "/mydata/Wikipedia/"
+    f = open("./wiki_workloadAware.workload", "w+")
+    generate_query_clustered(f, directory, "pagecount", selectivities=[0.0000001, 0.000001, 0.00001, 0.00000001], randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
