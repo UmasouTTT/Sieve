@@ -216,12 +216,12 @@ def getcuckooinfo(cuckoologdir):
 
 if __name__=="__main__":
     current_path = os.getcwd()
-    directorys = ["/mydata/Dataset_bak/StoreSales/",
-                  "/mydata/Dataset_bak/Wikipedia/",
-                  "/mydata/Dataset_bak/Maps/",
-                  "/mydata/Dataset_bak/StoreSales/",
-                  "/mydata/Dataset_bak/Wikipedia/",
-                  "/mydata/Dataset_bak/Maps/"
+    directorys = ["/mydata/StoreSales/",
+                  "/mydata//Wikipedia/",
+                  "/mydata/Maps/",
+                  "/mydata/StoreSales/",
+                  "/mydata/Wikipedia/",
+                  "/mydata/Maps/"
                   ]
 
     columns = ["ss_ticket_number", "pagecount", "lon", "ss_ticket_number", "pagecount", "lon"]
@@ -266,7 +266,7 @@ if __name__=="__main__":
                      "../../../cuckoo-index/mapsworkloadlog/"
                      ]
 
-    errors = [100, 100, 70000]
+    errors = [100, 100, 70000, 100, 100, 70000]
     for i in range(len(directorys)):
         print("test on column {}".format(columns[i]))
         args.segment_error = errors[i]
