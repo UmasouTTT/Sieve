@@ -646,6 +646,7 @@ class LakeIndex:
     # (sampling?) workload_inf:{seg_access_freq:{seg:freq}}
     def workload_aware_update(self, prelogfile):
         workload_inf = self._obtain_workload_feature(prelogfile=prelogfile)
+        print("present workload inf is : {}".format([workload_inf[_] for _ in workload_inf]))
         left_partition_num = args.partition_num
         segs_by_update_degree, workload_partition = self.assign_partition_num(self.segments, workload_inf, left_partition_num)
 
@@ -656,7 +657,7 @@ class LakeIndex:
 
             # seg = segs_by_update_degree.pop(0)
             # if abs(seg.partition_num() - workload_partition[seg]) < args.p_num_change_threshold * args.partition_num:
-            if abs(segs_by_update_degree[0].partition_num() - workload_partition[segs_by_update_degree[0]]) < 1:
+            if abs(segs_by_update_degree[0].partition_num() - workload_partition[segs_by_update_degree[0]]) < args.score_threshold:
                 # reassign
                 left_partition_num -= segs_by_update_degree[0].partition_num()
                 segs_by_update_degree.pop(0)

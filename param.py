@@ -127,6 +127,9 @@ parser.add_argument('--benefit_improvement', type=float, default=1.2,
 parser.add_argument('--row_group_size', type=int, default=50000,
                     help='number of records in a row group')
 
+parser.add_argument('--score_threshold', type=int, default=10,
+                    help='access difference among segments')
+
 # p2p
 parser.add_argument('--range_s', type=int, default=10, help='range_s')
 parser.add_argument('--range_e', type=int, default=10, help='range_e')
