@@ -139,7 +139,7 @@ class Segment:
         return int((value - self.segment_range[0]) / self.sub_segment_size)
 
     def seg_range(self):
-        return self.segment_range[-1] - self.segment_range[0]
+        return self.segment_range[-1] - self.segment_range[0] + 1
 
     def partition_num(self):
         return len(self.sub_segments)
