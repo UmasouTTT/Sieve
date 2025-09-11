@@ -661,7 +661,7 @@ class LakeIndex:
             if seg not in workload_inf:
                 continue
             else:
-                if abs(workload_inf[seg] - avg_access_freq) > segs_2_update * args.freq_threshold:
+                if abs(workload_inf[seg] - avg_access_freq) > avg_access_freq * args.freq_threshold:
                     segs_2_update.append(seg)
                     workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1)
                     total_workload_score += workload_based_score[seg]
