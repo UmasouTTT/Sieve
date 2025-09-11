@@ -615,7 +615,7 @@ class LakeIndex:
                 # score to be optimized (slope, access_freq, block_num, relative_width)
                 # workload_based_score[seg] = workload_inf[seg] * seg.slope * seg.get_rowgroups().count(
                 #     1) * seg.seg_range()
-                workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1)
+                workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1) * seg.seg_range()
                 total_workload_score += workload_based_score[seg]
 
         # assign partition_num
