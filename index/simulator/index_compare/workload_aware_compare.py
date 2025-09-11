@@ -216,12 +216,12 @@ def getcuckooinfo(cuckoologdir):
 
 if __name__=="__main__":
     current_path = os.getcwd()
-    directorys = ["/mydata/StoreSales/",
-                  "/mydata//Wikipedia/",
-                  "/mydata/Maps/",
-                  "/mydata/StoreSales/",
-                  "/mydata/Wikipedia/",
-                  "/mydata/Maps/"
+    directorys = ["/mydata/data_bak/StoreSales/",
+                  "/mydata/data_bak/Wikipedia/",
+                  "/mydata/data_bak/Maps/",
+                  "/mydata/data_bak/StoreSales/",
+                  "/mydata/data_bak/Wikipedia/",
+                  "/mydata/data_bak/Maps/"
                   ]
 
     columns = ["ss_ticket_number", "pagecount", "lon", "ss_ticket_number", "pagecount", "lon"]
