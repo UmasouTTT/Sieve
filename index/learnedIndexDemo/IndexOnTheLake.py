@@ -600,8 +600,8 @@ class LakeIndex:
         # normalization
         avg_seg_length = float(sum([_.seg_range() for _ in self.segments]) / len(self.segments))
         print("normalized seg ranges are {}".format([float(_.seg_range()) / avg_seg_length for _ in self.segments]))
-        print("*****Normalization:******, average seg length is {}, present seg range is {}, relative values is: {}".format(avg_seg_length, seg.seg_range(), float(float(seg.seg_range()) / avg_seg_length)))
         for seg in self.segments:
+            print("*****Normalization:******, average seg length is {}, present seg range is {}, relative values is: {}".format(avg_seg_length, seg.seg_range(), float(float(seg.seg_range()) / avg_seg_length)))
             workload_inf[seg] = workload_inf[seg] / float(float(seg.seg_range()) / avg_seg_length)
         return workload_inf
 
