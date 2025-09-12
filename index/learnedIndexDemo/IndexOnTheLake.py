@@ -70,7 +70,7 @@ class RootLakeIndex:
         files = os.listdir(self.directory)
         files = [self.directory + _ for _ in files]
         for file in files:
-            self.lakeindexs[column][file].workload_aware_update(prelogfile)
+            self.lakeindexs[column][file].workload_aware_update_filter_first(prelogfile)
 
 class LakeIndex:
     def __init__(self, column, file, dump_path):
@@ -564,16 +564,17 @@ class LakeIndex:
          _max：self.file中self.column属性的最大值
          num_of_row_groups：self.file中行组的个数
          """
+        print("Total segs is {}, changed segs is {}".format(len(self.segments), len(segs)))
         cur_time = time.time()
         data, num_of_row_groups = self.workloadRegenerateParquet(segs)
-        print("obtain reading regenerate parquet time is {} s".format(time.time() - cur_time))
+        #print("obtain reading regenerate parquet time is {} s".format(time.time() - cur_time))
 
         cur_time = time.time()
         for seg in segs:
             seg.build_middle_layer(workload_partition[seg], num_of_row_groups)
             for key in data[seg].keys():
                 seg.sub_segments[seg.find_subsegment_idx(key)].row_groups |= data[seg][key]
-        print("obtain assigning block time is {} s".format(time.time() - cur_time))
+        #print("obtain assigning block time is {} s".format(time.time() - cur_time))
             # for key in range(seg.segment_range[0], seg.segment_range[-1]):
             #     if key in data[seg]:
             #         seg.sub_segments[seg.find_subsegment_idx(key)].row_groups |= data[seg][key]
@@ -601,7 +602,6 @@ class LakeIndex:
         avg_seg_length = float(sum([_.seg_range() for _ in self.segments]) / len(self.segments))
         print("normalized seg ranges are {}".format([float(_.seg_range()) / avg_seg_length for _ in self.segments]))
         for seg in self.segments:
-            print("*****Normalization:******, average seg length is {}, present seg range is {}, relative values is: {}".format(avg_seg_length, seg.seg_range(), float(float(seg.seg_range()) / avg_seg_length)))
             workload_inf[seg] = workload_inf[seg] / float(float(seg.seg_range()) / avg_seg_length)
         return workload_inf
 
@@ -678,9 +678,11 @@ class LakeIndex:
                 workload_partition[seg] = ideal_partition_num
                 left_partition_num -= ideal_partition_num
                 total_workload_score -= workload_based_score[seg]
+        print("Ideal seg ids are {}".format([self.segments.index(_) for _ in ideal_segs]))
         for seg in segs_2_update:
             if seg not in ideal_segs:
                 workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
+        print("Modified seg ids are {}".format([self.segments.index(_) for _ in workload_partition.keys()]))
 
         self.regenerate_target_segs(segs_2_update, workload_partition)
 
