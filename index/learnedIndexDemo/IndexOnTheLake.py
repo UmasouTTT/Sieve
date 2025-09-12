@@ -622,11 +622,16 @@ class LakeIndex:
                 if seg.intersect(searchrange[0], searchrange[1]):
                     workload_inf[seg] += 1
         f.close()
-        # normalization
+
+        # normalization by range
         avg_seg_length = float(sum([_.seg_range() for _ in self.segments]) / len(self.segments))
         print("normalized seg ranges are {}".format([float(_.seg_range()) / avg_seg_length for _ in self.segments]))
         for seg in self.segments:
             workload_inf[seg] = workload_inf[seg] / float(float(seg.seg_range()) / avg_seg_length)
+        # normalization by p_num
+        # for seg in self.segments:
+        #     workload_inf[seg] = workload_inf[seg] / len(seg.sub_segments)
+
         return workload_inf
 
     def assign_partition_num(self, segs, workload_inf, left_partition_num):
