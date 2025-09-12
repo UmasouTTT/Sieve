@@ -595,6 +595,7 @@ class LakeIndex:
 
         cur_time = time.time()
         for seg in segs:
+            seg.sub_segments.clear()
             seg.build_middle_layer(workload_partition[seg], num_of_row_groups)
             for key in data[seg].keys():
                 seg.sub_segments[seg.find_subsegment_idx(key)].row_groups |= data[seg][key]
