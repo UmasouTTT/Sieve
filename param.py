@@ -127,10 +127,10 @@ parser.add_argument('--benefit_improvement', type=float, default=1.2,
 parser.add_argument('--row_group_size', type=int, default=50000,
                     help='number of records in a row group')
 
-parser.add_argument('--partition_change_threshold', type=int, default=0.05,
+parser.add_argument('--partition_change_threshold', type=int, default=0.1,
                     help='threshold for filter segments by changed partition number')
 
-parser.add_argument('--freq_threshold', type=int, default=0.05,
+parser.add_argument('--freq_threshold', type=int, default=0.1,
                     help='threshold for filter segments by access freq')
 
 # p2p

@@ -624,13 +624,13 @@ class LakeIndex:
         f.close()
 
         # normalization by range
-        avg_seg_length = float(sum([_.seg_range() for _ in self.segments]) / len(self.segments))
-        print("normalized seg ranges are {}".format([float(_.seg_range()) / avg_seg_length for _ in self.segments]))
-        for seg in self.segments:
-            workload_inf[seg] = workload_inf[seg] / float(float(seg.seg_range()) / avg_seg_length)
-        # normalization by p_num
+        # avg_seg_length = float(sum([_.seg_range() for _ in self.segments]) / len(self.segments))
+        # print("normalized seg ranges are {}".format([float(_.seg_range()) / avg_seg_length for _ in self.segments]))
         # for seg in self.segments:
-        #     workload_inf[seg] = workload_inf[seg] / len(seg.sub_segments)
+        #     workload_inf[seg] = workload_inf[seg] / float(float(seg.seg_range()) / avg_seg_length)
+        # normalization by p_num
+        for seg in self.segments:
+            workload_inf[seg] = workload_inf[seg] / len(seg.sub_segments)
 
         return workload_inf
 
@@ -694,20 +694,29 @@ class LakeIndex:
             else:
                 if abs(workload_inf[seg] - avg_access_freq) > avg_access_freq * args.freq_threshold:
                     segs_2_update.append(seg)
-                    workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1) * seg.seg_range()
+                    workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1) * seg.slope
                     total_workload_score += workload_based_score[seg]
 
         workload_partition = {}
         # filter ideal segs
         ideal_segs = set()
-        for seg in segs_2_update:
-            re_assgigned_partition_num = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
-            ideal_partition_num = int((seg.segment_range[-1] - seg.segment_range[0]) * seg.slope)
-            if re_assgigned_partition_num > ideal_partition_num:
-                ideal_segs.add(seg)
-                workload_partition[seg] = ideal_partition_num
-                left_partition_num -= ideal_partition_num
-                total_workload_score -= workload_based_score[seg]
+        has_ideal_seg = True
+        while has_ideal_seg:
+            has_ideal_seg = False
+            for seg in segs_2_update:
+                re_assgigned_partition_num = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
+                ideal_partition_num = int((seg.segment_range[-1] - seg.segment_range[0]) * seg.slope)
+                if re_assgigned_partition_num > ideal_partition_num:
+                    has_ideal_seg = True
+                    ideal_segs.add(seg)
+                    workload_partition[seg] = ideal_partition_num
+                    left_partition_num -= ideal_partition_num
+                    total_workload_score -= workload_based_score[seg]
+            for _ in ideal_segs:
+                if _ in segs_2_update:
+                    segs_2_update.remove(_)
+
+
         print("Ideal seg ids are {}".format([self.segments.index(_) for _ in ideal_segs]))
         for seg in segs_2_update:
             if seg not in ideal_segs:
