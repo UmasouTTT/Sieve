@@ -679,6 +679,7 @@ class LakeIndex:
 
         # filter segments with avg access freq
         avg_access_freq = sum([workload_inf[_] for _ in workload_inf]) / len(workload_inf)
+        print("average acess freq is {}".format(avg_access_freq))
         segs_2_update = []
         workload_based_score = {}
         total_workload_score = 0
@@ -688,7 +689,7 @@ class LakeIndex:
             else:
                 if abs(workload_inf[seg] - avg_access_freq) > avg_access_freq * args.freq_threshold:
                     segs_2_update.append(seg)
-                    workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1)
+                    workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1) * seg.seg_range()
                     total_workload_score += workload_based_score[seg]
 
         workload_partition = {}
@@ -733,7 +734,7 @@ class LakeIndex:
             else:
                 break
 
-        print("regenerate segs are {}".format([_.segment_range[0] for _ in segs_by_update_degree]))
+        print("regenerate segs are {}".format([self.segments.index(_) for _ in segs_by_update_degree]))
         # if benefit
         # regenerate
         self.regenerate_target_segs(segs_by_update_degree ,workload_partition)
