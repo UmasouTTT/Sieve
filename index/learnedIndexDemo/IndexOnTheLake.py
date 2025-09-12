@@ -72,6 +72,10 @@ class RootLakeIndex:
         for file in files:
             self.lakeindexs[column][file].workload_aware_update_filter_first(prelogfile)
 
+    def return_segment_analysis(self, column):
+        for file in self.lakeindexs[column]:
+            print(self.lakeindexs[column][file].segment_access_blocks)
+
 class LakeIndex:
     def __init__(self, column, file, dump_path):
         self.column = column
@@ -81,6 +85,8 @@ class LakeIndex:
         # todo compress
         self.insertdata = {}
         self.insertnumaftreg = 0
+        # for log
+        self.segment_access_blocks = {}
 
     def generateIndex(self):
         data, num_of_row_groups = self.indexParquet()
@@ -153,6 +159,12 @@ class LakeIndex:
         with open(self.dump_path, 'rb+') as f:
             self.segments = pickle.load(f)
 
+    def _record_segment_access_inf(self, seg_idx, accessed_blocks):
+        if seg_idx not in self.segment_access_blocks:
+            self.segment_access_blocks[seg_idx] = [len(self.segments[seg_idx].sub_segments), 0, 0]
+        self.segment_access_blocks[seg_idx][1] += 1
+        self.segment_access_blocks[seg_idx][2] += accessed_blocks.count()
+
     def rough_range_search(self, start, end):
         # segment search
         start_idx = -1
@@ -174,8 +186,10 @@ class LakeIndex:
             for _ in range(start_idx + 1, end_idx):
                 if self.segments[_].unionrgs:
                     rowgrouparray |= self.segments[_].rgs
+                    self._record_segment_access_inf(_, self.segments[_].rgs)
                 else:
                     for sub_segment in self.segments[_].sub_segments:
+                        self._record_segment_access_inf(_, sub_segment.row_groups)
                         rowgrouparray |= sub_segment.row_groups
 
         rowgrouparray |= self.edge_range_search(start_idx, end_idx, start, end
@@ -199,22 +213,32 @@ class LakeIndex:
         if start_idx == end_idx:
             if self.segments[start_idx].is_contained_by(start, end):
                 rowgrouparray |= self.segments[start_idx].get_rowgroups()
+                self._record_segment_access_inf(start_idx, self.segments[start_idx].get_rowgroups())
             else:
                 rowgrouparray |= start_search_func(max(start, self.segments[start_idx].segment_range[0])
                                                           , min(end, self.segments[end_idx].segment_range[1]))
+                self._record_segment_access_inf(start_idx, start_search_func(max(start, self.segments[start_idx].segment_range[0])
+                                                          , min(end, self.segments[end_idx].segment_range[1])))
         else:
             # start
             if self.segments[start_idx].is_contained_by(start, self.segments[start_idx].segment_range[-1]):
                 rowgrouparray |= self.segments[start_idx].get_rowgroups()
+                self._record_segment_access_inf(start_idx, self.segments[start_idx].get_rowgroups())
             else:
                 rowgrouparray |= start_search_func(max(start, self.segments[start_idx].segment_range[0])
                                                           , self.segments[start_idx].segment_range[-1])
+                self._record_segment_access_inf(start_idx, start_search_func(max(start, self.segments[start_idx].segment_range[0])
+                                                          , self.segments[start_idx].segment_range[-1]))
             # end
             if self.segments[end_idx].is_contained_by(self.segments[end_idx].segment_range[0], end):
                 rowgrouparray |= self.segments[end_idx].get_rowgroups()
+                self._record_segment_access_inf(end_idx, self.segments[end_idx].get_rowgroups())
             else:
                 rowgrouparray |= end_search_func(self.segments[end_idx].segment_range[0]
                                                         , min(end, self.segments[end_idx].segment_range[1]))
+                self._record_segment_access_inf(end_idx,
+                                                end_search_func(self.segments[end_idx].segment_range[0]
+                                                                , min(end, self.segments[end_idx].segment_range[1])))
 
         return rowgrouparray
 

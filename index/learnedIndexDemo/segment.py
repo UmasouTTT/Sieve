@@ -22,7 +22,7 @@ class Segment:
         # print("Start building middle layer ...")
         #self.build_middle_layer()
 
-    def get_rowgroups(self):#删除了segement类里面荣誉的row_groups,从subsegement中获取
+    def get_rowgroups(self):#删除了segement类里面冗余的row_groups,从subsegement中获取
         if self.unionrgs:
             return self.rgs
         rgbitarray = bitarray(len(self.sub_segments[0].row_groups))

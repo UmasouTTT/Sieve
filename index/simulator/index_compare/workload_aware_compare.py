@@ -170,7 +170,21 @@ def compareCurDataset(datasetdir, column, prelogfile):
                     print("sieve_10_ans:" + str(sieve_10_ans))
                     break
 
+    print("**********************************************Result Analysis************************************************")
 
+    print("**********Sieve_0 analysis:**********")
+    sieve_0.return_segment_analysis(column)
+    sieve_0_workload.return_segment_analysis(column)
+
+    print("**********Sieve_1 analysis:**********")
+    sieve_1.return_segment_analysis(column)
+    sieve_1_workload.return_segment_analysis(column)
+
+    print("**********Sieve_10 analysis:**********")
+    sieve_10.return_segment_analysis(column)
+    sieve_10_workload.return_segment_analysis(column)
+
+    print("**********************************************Finish************************************************")
 
     if search_exp_num != 0:
         print(
