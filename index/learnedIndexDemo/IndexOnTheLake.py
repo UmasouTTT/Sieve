@@ -716,13 +716,13 @@ class LakeIndex:
                     left_partition_num -= ideal_partition_num
                     total_workload_score -= workload_based_score[seg]
             for _ in ideal_segs:
-                if _ in segs_2_update or workload_based_score[seg] == 0:
+                if _ in segs_2_update:
                     segs_2_update.remove(_)
 
 
         print("Ideal seg ids are {}".format([self.segments.index(_) for _ in ideal_segs]))
         for seg in segs_2_update:
-            if seg not in ideal_segs:
+            if seg not in ideal_segs  and workload_based_score[seg] != 0:
                 workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
         print("Modified seg ids are {}".format([self.segments.index(_) for _ in workload_partition.keys()]))
 
