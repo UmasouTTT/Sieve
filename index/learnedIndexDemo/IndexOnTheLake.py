@@ -705,6 +705,8 @@ class LakeIndex:
         while has_ideal_seg:
             has_ideal_seg = False
             for seg in segs_2_update:
+                if total_workload_score == 0:
+                    break
                 re_assgigned_partition_num = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
                 ideal_partition_num = int((seg.segment_range[-1] - seg.segment_range[0]) * seg.slope)
                 if re_assgigned_partition_num > ideal_partition_num:
@@ -714,7 +716,7 @@ class LakeIndex:
                     left_partition_num -= ideal_partition_num
                     total_workload_score -= workload_based_score[seg]
             for _ in ideal_segs:
-                if _ in segs_2_update:
+                if _ in segs_2_update or workload_based_score[seg] == 0:
                     segs_2_update.remove(_)
 
 
