@@ -285,15 +285,15 @@ if __name__=="__main__":
         print("test on column {}".format(columns[i]))
         args.segment_error = errors[i]
         compareCurDataset(directorys[i], columns[i], prelogs[i])
-        parquets2csvs(directorys[i], cuckoo_datadir[i])
-        shutil.copy2(prelogs[i], cuckoo_workloads[i])
-        if not os.path.exists(cuckoo_logdir[i]):
-            os.makedirs(cuckoo_logdir[i])
-        os.chdir("../../../cuckoo-index/")
-        os.system("chmod +x {}".format(cuckoo_scripts[i]))
-        os.system("{} > temp.log 2>&1".format(cuckoo_scripts[i]))
-        os.chdir(current_path)
-        getcuckooinfo(cuckoo_logdir[i])
+        # parquets2csvs(directorys[i], cuckoo_datadir[i])
+        # shutil.copy2(prelogs[i], cuckoo_workloads[i])
+        # if not os.path.exists(cuckoo_logdir[i]):
+        #     os.makedirs(cuckoo_logdir[i])
+        # os.chdir("../../../cuckoo-index/")
+        # os.system("chmod +x {}".format(cuckoo_scripts[i]))
+        # os.system("{} > temp.log 2>&1".format(cuckoo_scripts[i]))
+        # os.chdir(current_path)
+        # getcuckooinfo(cuckoo_logdir[i])
 
     #
     # directorys = ["../../../dataset/data/wiki/"]

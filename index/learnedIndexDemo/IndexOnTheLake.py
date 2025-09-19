@@ -697,10 +697,13 @@ class LakeIndex:
                     segs_2_update.append(seg)
                     workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1)
                     total_workload_score += workload_based_score[seg]
+                else:
+                    left_partition_num -= len(seg.sub_segments)
 
         workload_partition = {}
         # filter ideal segs
         total_workload_score_bak = total_workload_score
+        left_partition_num_bak = left_partition_num
         ideal_segs = set()
         has_ideal_seg = True
         while has_ideal_seg:
@@ -723,6 +726,7 @@ class LakeIndex:
                     segs_2_update.remove(_)
         else:
             total_workload_score = total_workload_score_bak
+            left_partition_num = left_partition_num_bak
 
 
         print("Ideal seg ids are {}".format([self.segments.index(_) for _ in ideal_segs]))
