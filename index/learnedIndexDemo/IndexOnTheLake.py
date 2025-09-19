@@ -70,7 +70,7 @@ class RootLakeIndex:
         files = os.listdir(self.directory)
         files = [self.directory + _ for _ in files]
         for file in files:
-            self.lakeindexs[column][file].workload_aware_update(prelogfile)
+            self.lakeindexs[column][file].workload_aware_update_filter_first(prelogfile)
 
     def return_segment_analysis(self, column):
         for file in self.lakeindexs[column]:
@@ -715,6 +715,8 @@ class LakeIndex:
                     workload_partition[seg] = ideal_partition_num
                     left_partition_num -= ideal_partition_num
                     total_workload_score -= workload_based_score[seg]
+
+        if total_workload_score != 0:
             for _ in ideal_segs:
                 if _ in segs_2_update:
                     segs_2_update.remove(_)
@@ -722,8 +724,8 @@ class LakeIndex:
 
         print("Ideal seg ids are {}".format([self.segments.index(_) for _ in ideal_segs]))
         for seg in segs_2_update:
-            if seg not in ideal_segs  and workload_based_score[seg] != 0:
-                workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
+            # if seg not in ideal_segs:
+            workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
         print("Modified seg ids are {}".format([self.segments.index(_) for _ in workload_partition.keys()]))
 
         self.regenerate_target_segs(segs_2_update, workload_partition)
