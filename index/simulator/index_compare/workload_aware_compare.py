@@ -56,12 +56,14 @@ def compareCurDataset(datasetdir, column, prelogfile):
     fitingtree.generateIndexes()
     print("fiting(learned) initialization time is {} s".format(time.time() - curtime))
     f = open(prelogfile, "r+", encoding="UTF-8")
+    exp_results = {}
     search_blks = [0] * indexnum
     serch_times = [0] * indexnum
     search_exp_num, curselect = 0, ""
     for line in f:
         if "selectivity" in line:
             if search_exp_num != 0:
+                exp_results[curselect] = [search_blks[1:4], search_blks[5:]]
                 print(
                     "for dataset {}, column {}\n, {} rangesearch, minmax-sieve0.1-sieve1-sieve10 avg blks is {}\n, workload aware sieve is {}, opt is {}, search time is {}".format(
                         curselect, datasetdir, column, [v / search_exp_num for v in search_blks[:4]],
@@ -170,23 +172,9 @@ def compareCurDataset(datasetdir, column, prelogfile):
                     print("sieve_10_ans:" + str(sieve_10_ans))
                     break
 
-    print("**********************************************Result Analysis************************************************")
-
-    print("**********Sieve_0 analysis:**********")
-    sieve_0.return_segment_analysis(column)
-    sieve_0_workload.return_segment_analysis(column)
-
-    print("**********Sieve_1 analysis:**********")
-    sieve_1.return_segment_analysis(column)
-    sieve_1_workload.return_segment_analysis(column)
-
-    print("**********Sieve_10 analysis:**********")
-    sieve_10.return_segment_analysis(column)
-    sieve_10_workload.return_segment_analysis(column)
-
-    print("**********************************************Finish************************************************")
 
     if search_exp_num != 0:
+        exp_results["point"] = [search_blks[1:4], search_blks[5:]]
         print(
             "for dataset {}, column {},\n point search, minmax-sieve0.1-sieve1-sieve10 avg blks is {}\n, workload aware sieve is {}, opt is {}, search time is {}".format(
                 datasetdir, column, [v / search_exp_num for v in search_blks[0:4]],
@@ -195,6 +183,25 @@ def compareCurDataset(datasetdir, column, prelogfile):
                 [v / search_exp_num for v in serch_times]
             ))
     f.close()
+
+    print("**********************************************Result Analysis************************************************")
+
+    for _ in exp_results:
+        print("Selectivity: {}, Sieve improvement across storage: {}".format(_, [(exp_results[_][0][i] - exp_results[_][1][i]) / exp_results[_][0][i]  for i in range(len(exp_results[_][0]))]))
+
+    # print("**********Sieve_0 analysis:**********")
+    # sieve_0.return_segment_analysis(column)
+    # sieve_0_workload.return_segment_analysis(column)
+    #
+    # print("**********Sieve_1 analysis:**********")
+    # sieve_1.return_segment_analysis(column)
+    # sieve_1_workload.return_segment_analysis(column)
+    #
+    # print("**********Sieve_10 analysis:**********")
+    # sieve_10.return_segment_analysis(column)
+    # sieve_10_workload.return_segment_analysis(column)
+
+    print("**********************************************Finish************************************************")
 
 def parquets2csvs(parquetdir, csvdir):
     if not os.path.exists(csvdir):
