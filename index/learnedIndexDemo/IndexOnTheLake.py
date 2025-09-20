@@ -626,9 +626,20 @@ class LakeIndex:
 
         # normalization by range
         avg_seg_length = float(sum([_.seg_range() for _ in self.segments]) / len(self.segments))
+
+        # block_score
+        block_score = {}
+        for seg in self.segments:
+            seg_blocks = seg.get_rowgroup_id()
+            for _ in seg_blocks:
+                if _ not in block_score:
+                    block_score[_] = 0
+                block_score[_] += 1
+
         # print("normalized seg ranges are {}".format([float(_.seg_range()) / avg_seg_length for _ in self.segments]))
         for seg in self.segments:
-            workload_inf[seg] = workload_inf[seg] / float(float(seg.seg_range()) / avg_seg_length)
+            seg_block_score = sum([1 / block_score[_] for _ in seg_blocks])
+            workload_inf[seg] = workload_inf[seg] / float(float(seg.seg_range()) / avg_seg_length) / seg_block_score
         # normalization by p_num
         # for seg in self.segments:
         #    workload_inf[seg] = workload_inf[seg] / len(seg.sub_segments)
@@ -689,13 +700,26 @@ class LakeIndex:
         segs_2_update = []
         workload_based_score = {}
         total_workload_score = 0
+
+        block_score = {}
+        for seg in self.segments:
+            seg_blocks = seg.get_rowgroup_id()
+            for _ in seg_blocks:
+                if _ not in block_score:
+                    block_score[_] = 0
+                block_score[_] += 1
+
         for seg in self.segments:
             if seg not in workload_inf:
                 continue
             else:
                 if abs(workload_inf[seg] - avg_access_freq) > avg_access_freq * args.freq_threshold:
                     segs_2_update.append(seg)
-                    workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1)
+
+                    seg_blocks = seg.get_rowgroup_id()
+                    total_score = sum([1 / block_score[_] for _ in seg_blocks])
+
+                    workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1) * seg.seg_range() * total_score
                     total_workload_score += workload_based_score[seg]
                 else:
                     left_partition_num -= len(seg.sub_segments)

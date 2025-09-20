@@ -31,6 +31,14 @@ class Segment:
             rgbitarray |= sub_segment.row_groups
         return rgbitarray
 
+    def get_rowgroup_id(self):
+        rgs = self.get_rowgroups()
+        result = []
+        for index, bit in enumerate(rgs):
+            if bit:
+                result.append(index)
+        return result
+
     def intersect(self, min, max):
         if min > self.segment_range[1]:
             return False
