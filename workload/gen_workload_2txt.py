@@ -175,6 +175,75 @@ def generate_query_clustered(file, directory, column, selectivities=[0.00001], r
     # return queries
     return
 
+def generate_point_query_clustered(file, directory, column, randomseed=0, cluster_amount=50,
+                             queries_in_each_cluster=10, percentage=1):
+
+    random.seed(randomseed)
+    data_list, all_data = _obtain_data(directory, column)
+    # print("Data range is {}-{}".format(data_list[0], data_list[-1]))
+
+    queries = []
+
+
+
+    print("selectivity point start")
+    file.write("selectivity point start\n")
+
+    # for each cluster
+    for i in range(cluster_amount):
+
+        # determin the cluster center on each dimension
+        cluster_center = []
+
+        center = random.choice(data_list)
+        cluster_center.append(center)
+
+        range_size = 1
+        range_lower = all_data[max(all_data.index(center) - int(range_size / 2), 0)]
+        range_upper = all_data[min(all_data.index(center) + int(range_size / 2), len(all_data) - 1)]
+        # query_range = random.randrange(len(all_data) - 1)
+        # range_lower = max(center - int(query_range/2), 0)
+        # range_upper = min(center + int(query_range/2), all_data[-1])
+
+        sigma = 10
+
+        # for each query
+        for k in range(queries_in_each_cluster):
+
+            # determine if to let this query dimension invalid by percentage (i.e., cover the entire domain)
+            possibility = random.uniform(0, 1)
+            if possibility > percentage:
+                lower1D = data_list[0]
+                upper1D = data_list[-1]
+                queries.append([lower1D, upper1D])
+            else:
+                # determin the lower bound
+                lower1D = int(random.gauss(range_lower, sigma))
+                upper1D = int(random.gauss(range_upper, sigma))
+                if lower1D <= data_list[0]:
+                    lower1D = data_list[0]
+                if lower1D >= data_list[-1]:
+                    lower1D = data_list[-1]
+                if upper1D <= data_list[0]:
+                    upper1D = data_list[0]
+                if upper1D >= data_list[-1]:
+                    upper1D = data_list[-1]
+                if lower1D > upper1D:
+                    lower1D, upper1D = upper1D, lower1D
+                queries.append([lower1D, upper1D])
+
+            # curset = set()
+            # for i in range(lower1D, upper1D + 1):
+            #     if i in recordmap:
+            #         curset = curset.union(recordmap[i])
+
+            # print("range:{},{},{}".format(lower1D, upper1D, len(curset)))
+            print("range:{},{}".format(lower1D, upper1D))
+            file.write("range:{},{}\n".format(lower1D, lower1D))
+
+    # return queries
+    return
+
 def gen_range_workload_with_selectivity(file, directory, column, selectivities=[0.00001]):
     """
     较为均匀的范围查负载生成，因为照顾了域值范围内每个均匀的小范围，生成结果带opt索引的值
