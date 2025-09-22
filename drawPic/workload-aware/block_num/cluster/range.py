@@ -28,29 +28,27 @@ for i in range(datasetnum):#四种选择度
         x_ticks.append((tempx[int(index_num/2)] + tempx[int(index_num/2)-1])/2)
 
 x_names = ["Wikipedia(Sparse)", "Maps(Sparse)", "StoreSales(Dense)"]
-totalblks = [48364, 80000, 5769]
+totalblks = [6762, 9600, 5769]
 indexfilterblks = [
-    [275, 1067, 56.4],
-    [481, 204, 2.7],
-    [3.8, 3.4 + 1.3, 2.1],
-    [60.9, 175, 2.1],
-    [10.47, 37.5, 2.0],
-    [3.6, 15.5, 2.0],
-    [2.46, 2.08, 2.0]
+    [4505.8, 1793.7, 16.6],
+    [4341.5, 1344.5, 12.9],
+    [3802.3, 494.8, 10.5],
+    [3758.6, 413.4, 10.3],
+    [3667.3, 265.0,  9.9],
+    [3657.9, 250.7, 9.8]
 ]
 
 #算sieve-0.1的假阳率
-for i in range(3):
-    print((indexfilterblks[3][i]-indexfilterblks[6][i])/indexfilterblks[3][i])
+# for i in range(3):
+#     print((indexfilterblks[3][i]-indexfilterblks[6][i])/indexfilterblks[3][i])
 
 indexfilterblktexts = [
-    [275, 1067, 56.4],
-    [481, 204, 2.7],
-    [3.8, 3.4 + 1.3, 2.1],
-    [60.9, 175, 2.1],
-    [10.47, 37.5, 2.0],
-    [3.6, 15.5, 2.0],
-    [2.46, 2.08, 2.0]
+    ["4.5k", "1.8k", 8.5],
+    ["4.34k", "1.3k", 7.2],
+    ["3.8k", "0.5k", 2.6],
+    ["3.75k", "0.4k", 2.6],
+    ["3.6k", "0.26k",  2.0],
+    ["3.6k", "0.25k", 2.0]
 ]
 
 ys = []
@@ -59,9 +57,10 @@ for i in range(len(indexfilterblks)):
     for j in range(len(indexfilterblks[i])):
         tempy.append(indexfilterblks[i][j] / totalblks[j])
     ys.append(copy.deepcopy(tempy))
-labels =['ZoneMap', 'Fingerprint',  'Cuckoo(Bloom)', 'Sieve-0.1', 'Sieve-1', 'Sieve-10', 'FIT(Learned)']
+# labels =['ZoneMap', 'Fingerprint',  'Cuckoo(Bloom)', 'Sieve-0.1', 'Sieve-1', 'Sieve-10', 'FIT(Learned)']
+labels =['Sieve-0.1', 'WSieve-0.1', 'Sieve-1', 'WSieve-1',  'Sieve-10', 'WSieve-10']
 # colors = ["#696969", "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#946cbd", "#8c564b"]
-colors = ["#95cf95", "#2ca02c", "#ea9393", "#d62728", "#c9b5de",  "#946cbd", "#8c564b"]
+colors = ["#2ca02c", "#95cf95", "#d62728", "#ea9393",  "#946cbd", "#c9b5de",  "#8c564b"]
 # 在每个柱子上方添加数字标签
 for i in range(datasetnum):
     start = i * bar_width * (index_num + 1)
@@ -71,7 +70,7 @@ for i in range(datasetnum):
 
 plt.yscale('log')
 for i in range(index_num):
-    if i in [0, 2, 4]:
+    if i in [1, 3, 5]:
         plt.bar(xs[i], ys[i], width=bar_width, label=labels[i], color=colors[i], hatch="/")
     else:
         plt.bar(xs[i], ys[i], width=bar_width, label=labels[i], color=colors[i])
@@ -81,7 +80,7 @@ plt.legend(handles, labels, bbox_to_anchor=(0.88, 1.035), loc='upper center', nc
 plt.minorticks_off()  # 去掉最小的刻度
 # plt.title("ss_ticket_number")
 plt.xticks(x_ticks, x_names, rotation=0, fontsize=fontsize)
-plt.yticks(_y, _ylabel, fontsize=fontsize, rotation=0)
+# plt.yticks(_y, _ylabel, fontsize=fontsize, rotation=0)
 # plt.xlabel('Dataset', fontsize=fontsize+2)
 plt.ylabel('Scan Ratio(%)', fontsize=fontsize+1, fontweight='bold', labelpad=0)
 plt.tight_layout()
