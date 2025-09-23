@@ -129,7 +129,7 @@ def _random_find_center(data_dict, individual_data, data_size):
     center_idx = random.randint(0, data_size)
     center = individual_data[0]
     for _ in range(len(individual_data)):
-        center = _
+        center = individual_data[_]
         center_idx -= data_dict[center]
         if center_idx <= 0:
             break
