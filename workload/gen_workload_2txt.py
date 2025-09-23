@@ -110,18 +110,18 @@ def _find_key_range(data_dict, individual_data, key, step_size):
     # find start
     start_idx = individual_data.index(key)
     end_idx = start_idx
-    start_step_size = step_size - data_dict[start_idx]
-    end_step_size = step_size - data_dict[end_idx]
+    start_step_size = step_size - data_dict[individual_data[start_idx]]
+    end_step_size = step_size - data_dict[individual_data[end_idx]]
     while True:
         if start_idx <= 0 or start_step_size <= 0:
             break
         start_idx -= 1
-        start_step_size -= data_dict[start_idx]
+        start_step_size -= data_dict[individual_data[start_idx]]
     while True:
         if end_idx >= len(individual_data)-1 or end_step_size <= 0:
             break
         end_idx += 1
-        end_step_size -= data_dict[end_idx]
+        end_step_size -= data_dict[individual_data[end_idx]]
 
     return individual_data[start_idx], individual_data[end_idx]
 
