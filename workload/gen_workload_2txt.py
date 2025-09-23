@@ -49,7 +49,8 @@ def _obtain_data(directory, column):
     files = os.listdir(directory)
     files = [directory + _ for _ in files]
     individal_data = set()
-    all_data = []
+    all_data = {}
+    data_size = 0
     for file in files:
         table = pp.ParquetFile(file)
         num_of_row_groups = table.num_row_groups
@@ -60,9 +61,11 @@ def _obtain_data(directory, column):
                 if str(record) == 'None':
                     continue
                 record = getRecord(record)
-                all_data.append(record)
-                individal_data.add(record)
-    return sorted(list(individal_data)), sorted(all_data)
+                data_size += 1
+                if record not in all_data:
+                    all_data[record] = 0
+                all_data[record] += 1
+    return all_data, sorted(all_data.keys()), data_size
 
 
 def _real_center(data, target):
@@ -103,12 +106,48 @@ def _real_center(data, target):
 #
 #     return skewed_queries
 
+def _find_key_range(data_dict, individual_data, key, step_size):
+    # find start
+    start_idx = individual_data.index(key)
+    end_idx = start_idx
+    start_step_size = step_size - data_dict[start_idx]
+    end_step_size = step_size - data_dict[end_idx]
+    while True:
+        if start_idx <= 0 or start_step_size <= 0:
+            break
+        start_idx -= 1
+        start_step_size -= data_dict[start_idx]
+    while True:
+        if end_idx >= len(individual_data)-1 or end_step_size <= 0:
+            break
+        end_idx += 1
+        end_step_size -= data_dict[end_idx]
 
-def generate_query_clustered(file, directory, column, selectivities=[0.00001], randomseed=0, cluster_amount=50,
+    return individual_data[start_idx], individual_data[end_idx]
+
+def _random_find_center(data_dict, individual_data, data_size):
+    center_idx = random.randint(0, data_size)
+    center = individual_data[0]
+    for _ in range(len(individual_data)):
+        center = _
+        center_idx -= data_dict[center]
+        if center_idx <= 0:
+            break
+    assert center_idx <= 0
+    return center
+
+
+
+
+
+
+
+
+def generate_query_clustered(file, directory, column, all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=50,
                              queries_in_each_cluster=10, percentage=1):
 
     random.seed(randomseed)
-    data_list, all_data = _obtain_data(directory, column)
+    # all_data, individual_data, data_size = _obtain_data(directory, column)
     # print("Data range is {}-{}".format(data_list[0], data_list[-1]))
 
     queries = []
@@ -126,17 +165,19 @@ def generate_query_clustered(file, directory, column, selectivities=[0.00001], r
             # determin the cluster center on each dimension
             cluster_center = []
 
-            center = random.choice(data_list)
+            # center = random.choice(individual_data)
+            center = _random_find_center(all_data, individual_data, data_size)
             cluster_center.append(center)
 
-            range_size = selectivity * len(all_data)
-            range_lower = all_data[max(all_data.index(center) - int(range_size / 2), 0)]
-            range_upper = all_data[min(all_data.index(center) + int(range_size / 2), len(all_data) - 1)]
+            range_size = selectivity * data_size
+            range_lower, range_upper = _find_key_range(all_data, individual_data, center, range_size)
+            # range_lower = all_data[max(all_data.index(center) - int(range_size / 2), 0)]
+            # range_upper = all_data[min(all_data.index(center) + int(range_size / 2), len(all_data) - 1)]
             # query_range = random.randrange(len(all_data) - 1)
             # range_lower = max(center - int(query_range/2), 0)
             # range_upper = min(center + int(query_range/2), all_data[-1])
 
-            sigma = selectivity * len(all_data)
+            sigma = selectivity * data_size
 
             # for each query
             for k in range(queries_in_each_cluster):
@@ -144,21 +185,21 @@ def generate_query_clustered(file, directory, column, selectivities=[0.00001], r
                 # determine if to let this query dimension invalid by percentage (i.e., cover the entire domain)
                 possibility = random.uniform(0, 1)
                 if possibility > percentage:
-                    lower1D = data_list[0]
-                    upper1D = data_list[-1]
+                    lower1D = individual_data[0]
+                    upper1D = individual_data[-1]
                     queries.append([lower1D, upper1D])
                 else:
                     # determin the lower bound
                     lower1D = int(random.gauss(range_lower, sigma))
                     upper1D = int(random.gauss(range_upper, sigma))
-                    if lower1D <= data_list[0]:
-                        lower1D = data_list[0]
-                    if lower1D >= data_list[-1]:
-                        lower1D = data_list[-1]
-                    if upper1D <= data_list[0]:
-                        upper1D = data_list[0]
-                    if upper1D >= data_list[-1]:
-                        upper1D = data_list[-1]
+                    if lower1D <= individual_data[0]:
+                        lower1D = individual_data[0]
+                    if lower1D >= individual_data[-1]:
+                        lower1D = individual_data[-1]
+                    if upper1D <= individual_data[0]:
+                        upper1D = individual_data[0]
+                    if upper1D >= individual_data[-1]:
+                        upper1D = individual_data[-1]
                     if lower1D > upper1D:
                         lower1D, upper1D = upper1D, lower1D
                     queries.append([lower1D, upper1D])
@@ -175,11 +216,11 @@ def generate_query_clustered(file, directory, column, selectivities=[0.00001], r
     # return queries
     return
 
-def generate_point_query_clustered(file, directory, column, randomseed=0, cluster_amount=50,
+def generate_point_query_clustered(file, directory, column, all_data, individual_data, data_size, randomseed=0, cluster_amount=50,
                              queries_in_each_cluster=10, percentage=1):
 
     random.seed(randomseed)
-    data_list, all_data = _obtain_data(directory, column)
+    # all_data, individual_data, data_size = _obtain_data(directory, column)
     # print("Data range is {}-{}".format(data_list[0], data_list[-1]))
 
     queries = []
@@ -195,12 +236,13 @@ def generate_point_query_clustered(file, directory, column, randomseed=0, cluste
         # determin the cluster center on each dimension
         cluster_center = []
 
-        center = random.choice(data_list)
+        # center = random.choice(individual_data)
+        center = _random_find_center(all_data, individual_data, data_size)
         cluster_center.append(center)
 
         range_size = 1
-        range_lower = all_data[max(all_data.index(center) - int(range_size / 2), 0)]
-        range_upper = all_data[min(all_data.index(center) + int(range_size / 2), len(all_data) - 1)]
+        range_lower = center
+        range_upper = center
         # query_range = random.randrange(len(all_data) - 1)
         # range_lower = max(center - int(query_range/2), 0)
         # range_upper = min(center + int(query_range/2), all_data[-1])
@@ -213,21 +255,21 @@ def generate_point_query_clustered(file, directory, column, randomseed=0, cluste
             # determine if to let this query dimension invalid by percentage (i.e., cover the entire domain)
             possibility = random.uniform(0, 1)
             if possibility > percentage:
-                lower1D = data_list[0]
-                upper1D = data_list[-1]
+                lower1D = individual_data[0]
+                upper1D = individual_data[-1]
                 queries.append([lower1D, upper1D])
             else:
                 # determin the lower bound
                 lower1D = int(random.gauss(range_lower, sigma))
                 upper1D = int(random.gauss(range_upper, sigma))
-                if lower1D <= data_list[0]:
-                    lower1D = data_list[0]
-                if lower1D >= data_list[-1]:
-                    lower1D = data_list[-1]
-                if upper1D <= data_list[0]:
-                    upper1D = data_list[0]
-                if upper1D >= data_list[-1]:
-                    upper1D = data_list[-1]
+                if lower1D <= individual_data[0]:
+                    lower1D = individual_data[0]
+                if lower1D >= individual_data[-1]:
+                    lower1D = individual_data[-1]
+                if upper1D <= individual_data[0]:
+                    upper1D = individual_data[0]
+                if upper1D >= individual_data[-1]:
+                    upper1D = individual_data[-1]
                 if lower1D > upper1D:
                     lower1D, upper1D = upper1D, lower1D
                 queries.append([lower1D, upper1D])
@@ -380,20 +422,31 @@ if __name__=="__main__":
 
     directory = "/mydata/Maps/"
     f = open("./maps_workloadAware.workload", "w+")
-    generate_query_clustered(f, directory, "lon", selectivities=[0.0000001, 0.000001, 0.00001, 0.00000001], randomseed=0, cluster_amount=20,
+    print("Start read data {}......".format(directory))
+    all_data, individual_data, data_size = _obtain_data(directory, "lon")
+    print("Read data finish !")
+    generate_query_clustered(f, directory, "lon", all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    generate_point_query_clustered(f, directory, "lon", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
 
 
-    directory = "/mydata/StoreSales/"
-    f = open("./storesales_workloadAware.workload", "w+")
-    generate_query_clustered(f, directory, "ss_ticket_number", selectivities=[0.0000001, 0.000001, 0.00001, 0.00000001], randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    f.close()
+    # directory = "/mydata/StoreSales/"
+    # f = open("./storesales_workloadAware.workload", "w+")
+    # all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
+    # generate_query_clustered(f, directory, "ss_ticket_number", selectivities=[ 0.00001], randomseed=0, cluster_amount=20,
+    #                          queries_in_each_cluster=50, percentage=1)
+    # f.close()
 
 
     directory = "/mydata/Wikipedia/"
     f = open("./wiki_workloadAware.workload", "w+")
-    generate_query_clustered(f, directory, "pagecount", selectivities=[0.0000001, 0.000001, 0.00001, 0.00000001], randomseed=0, cluster_amount=20,
+    print("Start read data {}......".format(directory))
+    all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
+    print("Read data finish !")
+    generate_query_clustered(f, directory, "pagecount", all_data, individual_data, data_size, selectivities=[ 0.00001], randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    generate_point_query_clustered(f, directory, "pagecount", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
                              queries_in_each_cluster=50, percentage=1)
     f.close()
