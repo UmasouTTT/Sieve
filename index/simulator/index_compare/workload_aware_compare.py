@@ -237,22 +237,22 @@ def getcuckooinfo(cuckoologdir):
 
 if __name__=="__main__":
     current_path = os.getcwd()
-    directorys = ["/mydata/data_bak/StoreSales/",
-                  "/mydata/data_bak/Wikipedia/",
-                  "/mydata/data_bak/Maps/",
-                  "/mydata/data_bak/StoreSales/",
-                  "/mydata/data_bak/Wikipedia/",
-                  "/mydata/data_bak/Maps/"
+    directorys = ["/mydata/data/StoreSales/",
+                  "/mydata/data/Wikipedia/",
+                  "/mydata/data/Maps/",
+                  "/mydata/data/StoreSales/",
+                  "/mydata/data/Wikipedia/",
+                  "/mydata/data/Maps/"
                   ]
 
     columns = ["ss_ticket_number", "pagecount", "lon", "ss_ticket_number", "pagecount", "lon"]
 
     prelogs = ["./prelogs/store_sales_100.workload",
-               "./prelogs/wiki.workload",
-               "./prelogs/maps.workload",
+               "./prelogs/1TB/wiki.workload",
+               "./prelogs/1TB/maps.workload",
                "./prelogs/store_sales_workloadAware.workload",
-               "./prelogs/wiki_workloadAware.workload",
-               "./prelogs/maps_workloadAware.workload"
+               "./prelogs/1TB/wiki_workloadAware_1TB.workload",
+               "./prelogs/1TB/maps_workloadAware_1TB.workload"
                ]
 
     cuckoo_scripts = ["./runstoresales.sh",
@@ -288,7 +288,7 @@ if __name__=="__main__":
                      ]
 
     errors = [100, 100, 70000, 100, 100, 70000]
-    for i in range(len(directorys)):
+    for i in [1, 2, 4, 5]:
         print("test on column {}".format(columns[i]))
         args.segment_error = errors[i]
         compareCurDataset(directorys[i], columns[i], prelogs[i])
