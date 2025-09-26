@@ -159,10 +159,10 @@ def generate_query_clustered(file, directory, column, all_data, individual_data,
         else:
             print("selectivity {} start".format(selectivity))
             file.write("selectivity {} start\n".format(selectivity))
-    # for each cluster
+    # for each cluster_bak
         for i in range(cluster_amount):
 
-            # determin the cluster center on each dimension
+            # determin the cluster_bak center on each dimension
             cluster_center = []
 
             # center = random.choice(individual_data)
@@ -230,10 +230,10 @@ def generate_point_query_clustered(file, directory, column, all_data, individual
     print("selectivity point start")
     file.write("selectivity point start\n")
 
-    # for each cluster
+    # for each cluster_bak
     for i in range(cluster_amount):
 
-        # determin the cluster center on each dimension
+        # determin the cluster_bak center on each dimension
         cluster_center = []
 
         # center = random.choice(individual_data)
