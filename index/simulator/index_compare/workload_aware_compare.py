@@ -247,12 +247,12 @@ if __name__=="__main__":
 
     columns = ["ss_ticket_number", "pagecount", "lon", "ss_ticket_number", "pagecount", "lon"]
 
-    prelogs = ["./prelogs/store_sales_100.workload",
-               "./prelogs/1TB/wiki.workload",
-               "./prelogs/1TB/maps.workload",
-               "./prelogs/store_sales_workloadAware.workload",
-               "./prelogs/1TB/wiki_workloadAware_1TB.workload",
-               "./prelogs/1TB/maps_workloadAware_1TB.workload"
+    prelogs = ["./prelogs/cluster/storesales_workloadAware.workload",
+               "./prelogs/cluster/wiki_workloadAware.workload",
+               "./prelogs/cluster/maps_workloadAware.workload",
+               "./prelogs/cluster/storesales_workloadAware_point.workload",
+               "./prelogs/cluster/wiki_workloadAware_point.workload",
+               "./prelogs/cluster/maps_workloadAware_point.workload"
                ]
 
     cuckoo_scripts = ["./runstoresales.sh",
