@@ -13,6 +13,196 @@ from index.learnedIndexDemo.IndexOnTheLake import *
 from index.FIT.FITingTree import *
 import copy
 
+def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelog):
+    indexnum = 8
+    indexdumpdirs = [args.minmaxIndexDir, args.learnedIndexDir]
+    for indexdumpdir in indexdumpdirs:
+        if not os.path.exists(indexdumpdir):
+            os.makedirs(indexdumpdir)
+    # 创建各种索引
+    minmaxindex = MinMaxIndex(datasetdir, [column])
+    curtime = time.time()
+    minmaxindex.generateIndexes()
+    print("zonemap initialization time is {} s".format(time.time() - curtime))
+    args.partition_num = 1000
+    sieve_0 = RootLakeIndex(datasetdir, [column])
+    curtime = time.time()
+    sieve_0.generateIndexes("sieve-0.1")
+    print("sieve-0.1 initialization time is {} s".format(time.time() - curtime))
+    sieve_0_workload = copy.deepcopy(sieve_0)
+    curtime = time.time()
+    sieve_0_workload.regenerate_by_workload(column, train_prelog)
+    print("sieve-0.1 regenerate by workload time is {} s".format(time.time() - curtime))
+    args.partition_num = 10000
+    sieve_1 = RootLakeIndex(datasetdir, [column])
+    curtime = time.time()
+    sieve_1.generateIndexes("sieve-1")
+    print("sieve-1 initialization time is {} s".format(time.time() - curtime))
+    sieve_1_workload = copy.deepcopy(sieve_1)
+    curtime = time.time()
+    sieve_1_workload.regenerate_by_workload(column, train_prelog)
+    print("sieve-1 regenerate by workload time is {} s".format(time.time() - curtime))
+    args.partition_num = 100000
+    sieve_10 = RootLakeIndex(datasetdir, [column])
+    curtime = time.time()
+    sieve_10.generateIndexes("sieve-10")
+    print("sieve-10 initialization time is {} s".format(time.time() - curtime))
+    sieve_10_workload = copy.deepcopy(sieve_10)
+    curtime = time.time()
+    sieve_10_workload.regenerate_by_workload(column, train_prelog)
+    print("sieve-1 regenerate by workload time is {} s".format(time.time() - curtime))
+    fitingtree = FIT(datasetdir, [column])
+    curtime = time.time()
+    fitingtree.generateIndexes()
+    print("fiting(learned) initialization time is {} s".format(time.time() - curtime))
+    f = open(predict_prelog, "r+", encoding="UTF-8")
+    exp_results = {}
+    search_blks = [0] * indexnum
+    serch_times = [0] * indexnum
+    search_exp_num, curselect = 0, ""
+    for line in f:
+        if "selectivity" in line:
+            if search_exp_num != 0:
+                exp_results[curselect] = [search_blks[1:4], search_blks[5:]]
+                print(
+                    "for dataset {}, column {}\n, {} rangesearch, minmax-sieve0.1-sieve1-sieve10 avg blks is {}\n, workload aware sieve is {}, opt is {}, search time is {}".format(
+                        curselect, datasetdir, column, [v / search_exp_num for v in search_blks[:4]],
+                        [v / search_exp_num for v in search_blks[5:]],
+                        search_blks[4] / search_exp_num,
+                        [v / search_exp_num for v in serch_times]
+                    ))
+                search_blks = [0] * indexnum
+                serch_times = [0] * indexnum
+                search_exp_num = 0
+            curselect = line.strip().split()[-2]
+        elif "range" in line or "point" in line:
+            tempv = line.strip().split(":")[1]
+            if "range" in line:
+                searchrange = [int(tempv.split(",")[0]), int(tempv.split(",")[1])]
+            else:
+                searchrange = [int(tempv), int(tempv)]
+            search_exp_num += 1
+
+            opt_result = int(tempv.split(",")[-1])
+
+            # minmax查询
+            curtime = time.time()
+            minmaxans = minmaxindex.range_search(searchrange, column)
+
+            serch_times[0] += time.time() - curtime
+            search_blks[0] += len(minmaxans)
+
+
+            # sieve-0.1查询
+            curtime = time.time()
+            sieve_0_ans = sieve_0.range_search(searchrange, column)
+            serch_times[1] += time.time() - curtime
+            search_blks[1] += len(sieve_0_ans)
+
+            # sieve-1查询
+            curtime = time.time()
+            sieve_1_ans = sieve_1.range_search(searchrange, column)
+            serch_times[2] += time.time() - curtime
+            search_blks[2] += len(sieve_1_ans)
+
+            # sieve-10查询
+            curtime = time.time()
+            sieve_10_ans = sieve_10.range_search(searchrange, column)
+            serch_times[3] += time.time() - curtime
+            search_blks[3] += len(sieve_10_ans)
+
+            # fit查询
+            curtime = time.time()
+            fitingans = fitingtree.range_search(searchrange, column)
+            serch_times[4] += time.time() - curtime
+            search_blks[4] += len(fitingans)
+
+
+            # 更新后sieve查询
+            curtime = time.time()
+            sieve_0_workload_ans = sieve_0_workload.range_search(searchrange, column)
+            serch_times[5] += time.time() - curtime
+            search_blks[5] += len(sieve_0_workload_ans)
+
+            curtime = time.time()
+            sieve_1_workload_ans = sieve_1_workload.range_search(searchrange, column)
+            serch_times[6] += time.time() - curtime
+            search_blks[6] += len(sieve_1_workload_ans)
+
+            curtime = time.time()
+            sieve_10_workload_ans = sieve_10_workload.range_search(searchrange, column)
+            serch_times[7] += time.time() - curtime
+            search_blks[7] += len(sieve_10_workload_ans)
+
+            # 正确性检查
+            for rg in fitingans:
+                if rg not in minmaxans:
+                    print("minmaxindex error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("minmaxans:" + str(minmaxans))
+                    break
+                if rg not in sieve_0_ans:
+                    print("sieve_0_ans error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("sieve_0_ans:" + str(sieve_0_ans))
+                    break
+                if rg not in sieve_1_ans:
+                    print("sieve_1_ans error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("sieve_1_ans:" + str(sieve_1_ans))
+                    break
+                if rg not in sieve_10_ans:
+                    print("sieve_10_ans error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("sieve_10_ans:" + str(sieve_10_ans))
+                    break
+                if rg not in sieve_0_workload_ans:
+                    print("sieve_0_workload_ans error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("sieve_10_ans:" + str(sieve_10_ans))
+                    break
+                if rg not in sieve_1_workload_ans:
+                    print("sieve_1_workload_ans error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("sieve_10_ans:" + str(sieve_10_ans))
+                    break
+                if rg not in sieve_10_workload_ans:
+                    print("sieve_10_workload_ans error ! for range {}".format(searchrange))
+                    print("optimizeRG:" + str(fitingans))
+                    print("sieve_10_ans:" + str(sieve_10_ans))
+                    break
+
+
+    if search_exp_num != 0:
+        exp_results["point"] = [search_blks[1:4], search_blks[5:]]
+        print(
+            "for dataset {}, column {},\n point search, minmax-sieve0.1-sieve1-sieve10 avg blks is {}\n, workload aware sieve is {}, opt is {}, search time is {}".format(
+                datasetdir, column, [v / search_exp_num for v in search_blks[0:4]],
+                [v / search_exp_num for v in search_blks[5:]],
+                search_blks[4] / search_exp_num,
+                [v / search_exp_num for v in serch_times]
+            ))
+    f.close()
+
+    print("**********************************************Result Analysis************************************************")
+
+    for _ in exp_results:
+        print("Selectivity: {}, Sieve improvement across storage: {}".format(_, [(exp_results[_][0][i] - exp_results[_][1][i]) / exp_results[_][0][i]  for i in range(len(exp_results[_][0]))]))
+
+    # print("**********Sieve_0 analysis:**********")
+    # sieve_0.return_segment_analysis(column)
+    # sieve_0_workload.return_segment_analysis(column)
+    #
+    # print("**********Sieve_1 analysis:**********")
+    # sieve_1.return_segment_analysis(column)
+    # sieve_1_workload.return_segment_analysis(column)
+    #
+    # print("**********Sieve_10 analysis:**********")
+    # sieve_10.return_segment_analysis(column)
+    # sieve_10_workload.return_segment_analysis(column)
+
+    print("**********************************************Finish************************************************")
+
 def compareCurDataset(datasetdir, column, prelogfile):
     indexnum = 8
     indexdumpdirs = [args.minmaxIndexDir, args.learnedIndexDir]
@@ -255,6 +445,22 @@ if __name__=="__main__":
                "./prelogs/cluster/maps_workloadAware_point.workload"
                ]
 
+    train_prelogs = ["./prelogs/cluster/with_predict/train/storesales_workloadAware.workload",
+               "./prelogs/cluster/with_predict/train/wiki_workloadAware.workload",
+               "./prelogs/cluster/with_predict/train/maps_workloadAware.workload",
+               "./prelogs/cluster/with_predict/train/storesales_workloadAware_point.workload",
+               "./prelogs/cluster/with_predict/train/wiki_workloadAware_point.workload",
+               "./prelogs/cluster/with_predict/train/maps_workloadAware_point.workload"
+               ]
+
+    predict_prelog = ["./prelogs/cluster/with_predict/predict/storesales_workloadAware.workload",
+               "./prelogs/cluster/with_predict/predict/wiki_workloadAware.workload",
+               "./prelogs/cluster/with_predict/predict/maps_workloadAware.workload",
+               "./prelogs/cluster/with_predict/predict/storesales_workloadAware_point.workload",
+               "./prelogs/cluster/with_predict/predict/wiki_workloadAware_point.workload",
+               "./prelogs/cluster/with_predict/predict/maps_workloadAware_point.workload"
+               ]
+
     cuckoo_scripts = ["./runstoresales.sh",
                       "./runwiki.sh",
                       "./runmaps.sh",
@@ -291,7 +497,8 @@ if __name__=="__main__":
     for i in [1, 2, 4, 5]:
         print("test on column {}".format(columns[i]))
         args.segment_error = errors[i]
-        compareCurDataset(directorys[i], columns[i], prelogs[i])
+        # compareCurDataset(directorys[i], columns[i], prelogs[i])
+        compareCurDataset_with_train(directorys[i], columns[i], train_prelogs[i], predict_prelog[i])
         # parquets2csvs(directorys[i], cuckoo_datadir[i])
         # shutil.copy2(prelogs[i], cuckoo_workloads[i])
         # if not os.path.exists(cuckoo_logdir[i]):
