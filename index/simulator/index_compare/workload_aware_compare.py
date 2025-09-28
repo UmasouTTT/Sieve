@@ -437,12 +437,20 @@ if __name__=="__main__":
 
     columns = ["ss_ticket_number", "pagecount", "lon", "ss_ticket_number", "pagecount", "lon"]
 
-    prelogs = ["./prelogs/cluster/storesales_workloadAware.workload",
-               "./prelogs/cluster/wiki_workloadAware.workload",
-               "./prelogs/cluster/maps_workloadAware.workload",
-               "./prelogs/cluster/storesales_workloadAware_point.workload",
-               "./prelogs/cluster/wiki_workloadAware_point.workload",
-               "./prelogs/cluster/maps_workloadAware_point.workload"
+    # prelogs = ["./prelogs/cluster/storesales_workloadAware.workload",
+    #            "./prelogs/cluster/wiki_workloadAware.workload",
+    #            "./prelogs/cluster/maps_workloadAware.workload",
+    #            "./prelogs/cluster/storesales_workloadAware_point.workload",
+    #            "./prelogs/cluster/wiki_workloadAware_point.workload",
+    #            "./prelogs/cluster/maps_workloadAware_point.workload"
+    #            ]
+
+    prelogs = ["./prelogs/uniform/storesales.workload",
+               "./prelogs/uniform/wiki.workload",
+               "./prelogs/uniform/maps.workload",
+               "./prelogs/uniform/storesales_point.workload",
+               "./prelogs/uniform/wiki_point.workload",
+               "./prelogs/uniform/maps_point.workload"
                ]
 
     train_prelogs = ["./prelogs/cluster/with_predict/train/storesales_workloadAware.workload",
@@ -494,11 +502,11 @@ if __name__=="__main__":
                      ]
 
     errors = [100, 100, 70000, 100, 100, 70000]
-    for i in [1, 2, 4, 5]:
+    for i in range(len(prelogs)):
         print("test on column {}".format(columns[i]))
         args.segment_error = errors[i]
-        # compareCurDataset(directorys[i], columns[i], prelogs[i])
-        compareCurDataset_with_train(directorys[i], columns[i], train_prelogs[i], predict_prelog[i])
+        compareCurDataset(directorys[i], columns[i], prelogs[i])
+        #compareCurDataset_with_train(directorys[i], columns[i], train_prelogs[i], predict_prelog[i])
         # parquets2csvs(directorys[i], cuckoo_datadir[i])
         # shutil.copy2(prelogs[i], cuckoo_workloads[i])
         # if not os.path.exists(cuckoo_logdir[i]):
