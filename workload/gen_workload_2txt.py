@@ -180,6 +180,63 @@ def generate_query_point(file, all_data, individual_data, data_size, query_amoun
 
     return
 
+def generate_query_clustered_mix(file, directory, column, all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=50,
+                             queries_in_each_cluster=10, percentage=1):
+
+    random.seed(randomseed)
+    # all_data, individual_data, data_size = _obtain_data(directory, column)
+    # print("Data range is {}-{}".format(data_list[0], data_list[-1]))
+
+    queries = []
+
+    # for each cluster_bak
+    for i in range(cluster_amount):
+
+        # determin the cluster_bak center on each dimension
+        cluster_center = []
+
+        # center = random.choice(individual_data)
+        center = _random_find_center(all_data, individual_data, data_size)
+        cluster_center.append(center)
+
+        for selectivity in selectivities:
+
+            range_size = selectivity * data_size
+            range_lower, range_upper = _find_key_range(all_data, individual_data, center, range_size)
+
+            sigma = selectivity * data_size
+
+            # for each query
+            for k in range(queries_in_each_cluster):
+
+                # determine if to let this query dimension invalid by percentage (i.e., cover the entire domain)
+                possibility = random.uniform(0, 1)
+                if possibility > percentage:
+                    lower1D = individual_data[0]
+                    upper1D = individual_data[-1]
+                    queries.append([lower1D, upper1D])
+                else:
+                    # determin the lower bound
+                    lower1D = int(random.gauss(range_lower, sigma))
+                    upper1D = int(random.gauss(range_upper, sigma))
+                    if lower1D <= individual_data[0]:
+                        lower1D = individual_data[0]
+                    if lower1D >= individual_data[-1]:
+                        lower1D = individual_data[-1]
+                    if upper1D <= individual_data[0]:
+                        upper1D = individual_data[0]
+                    if upper1D >= individual_data[-1]:
+                        upper1D = individual_data[-1]
+                    if lower1D > upper1D:
+                        lower1D, upper1D = upper1D, lower1D
+                    queries.append([lower1D, upper1D])
+
+                print("range:{},{}".format(lower1D, upper1D))
+                file.write("range:{},{}\n".format(lower1D, upper1D))
+
+    # return queries
+    return
+
 
 def generate_query_clustered(file, directory, column, all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=50,
                              queries_in_each_cluster=10, percentage=1):
