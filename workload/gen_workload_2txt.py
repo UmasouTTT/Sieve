@@ -110,18 +110,18 @@ def _find_key_range(data_dict, individual_data, key, step_size):
     # find start
     start_idx = individual_data.index(key)
     end_idx = start_idx
-    start_step_size = step_size - data_dict[start_idx]
-    end_step_size = step_size - data_dict[end_idx]
+    start_step_size = step_size - data_dict[individual_data[start_idx]]
+    end_step_size = step_size - data_dict[individual_data[end_idx]]
     while True:
         if start_idx <= 0 or start_step_size <= 0:
             break
         start_idx -= 1
-        start_step_size -= data_dict[start_idx]
+        start_step_size -= data_dict[individual_data[start_idx]]
     while True:
         if end_idx >= len(individual_data)-1 or end_step_size <= 0:
             break
         end_idx += 1
-        end_step_size -= data_dict[end_idx]
+        end_step_size -= data_dict[individual_data[end_idx]]
 
     return individual_data[start_idx], individual_data[end_idx]
 
@@ -129,7 +129,7 @@ def _random_find_center(data_dict, individual_data, data_size):
     center_idx = random.randint(0, data_size)
     center = individual_data[0]
     for _ in range(len(individual_data)):
-        center = _
+        center = individual_data[_]
         center_idx -= data_dict[center]
         if center_idx <= 0:
             break
@@ -139,8 +139,46 @@ def _random_find_center(data_dict, individual_data, data_size):
 
 
 
+def generate_query_uniform(file, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000):
+    for selectivity in selectivities:
+        print("selectivity {} start".format(selectivity))
+        file.write("selectivity {} start\n".format(selectivity))
 
+        for i in range(query_amount):
+            # determin the cluster_bak center on each dimension
+            cluster_center = []
 
+            # center = random.choice(individual_data)
+            center = _random_find_center(all_data, individual_data, data_size)
+            cluster_center.append(center)
+
+            range_size = selectivity * data_size
+            range_lower, range_upper = _find_key_range(all_data, individual_data, center, range_size)
+
+            # queries.append([range_lower, range_upper])
+
+            print("range:{},{}".format(range_lower, range_upper))
+            file.write("range:{},{}\n".format(range_lower, range_upper))
+
+        return
+
+def generate_query_point(file, all_data, individual_data, data_size, query_amount=1000):
+    print("selectivity point start")
+    file.write("selectivity point start\n")
+
+    for i in range(query_amount):
+        # determin the cluster_bak center on each dimension
+        cluster_center = []
+
+        # center = random.choice(individual_data)
+        center = _random_find_center(all_data, individual_data, data_size)
+
+        # queries.append([range_lower, range_upper])
+
+        print("range:{},{}".format(center, center))
+        file.write("range:{},{}\n".format(center, center))
+
+    return
 
 
 def generate_query_clustered(file, directory, column, all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=50,
@@ -159,10 +197,10 @@ def generate_query_clustered(file, directory, column, all_data, individual_data,
         else:
             print("selectivity {} start".format(selectivity))
             file.write("selectivity {} start\n".format(selectivity))
-    # for each cluster
+    # for each cluster_bak
         for i in range(cluster_amount):
 
-            # determin the cluster center on each dimension
+            # determin the cluster_bak center on each dimension
             cluster_center = []
 
             # center = random.choice(individual_data)
@@ -230,10 +268,10 @@ def generate_point_query_clustered(file, directory, column, all_data, individual
     print("selectivity point start")
     file.write("selectivity point start\n")
 
-    # for each cluster
+    # for each cluster_bak
     for i in range(cluster_amount):
 
-        # determin the cluster center on each dimension
+        # determin the cluster_bak center on each dimension
         cluster_center = []
 
         # center = random.choice(individual_data)
@@ -397,39 +435,19 @@ def gen_workload_opt(directory, column):
 
 
 if __name__=="__main__":
-    # directory = ""
-    # is_single_file = args.singleFile
-    # if args.wltype == "tpch" or args.wltype == "tpcds":
-    #     if is_single_file:
-    #         directory = "/mydata/bigdata/data/{}_{}/{}sub/".format(args.wltype, args.sf, args.table)
-    #     else:
-    #         directory = "/mydata/bigdata/data/{}_{}/{}/".format(args.wltype, args.sf, args.table)
-    # elif args.wltype == "wiki":
-    #     if is_single_file:
-    #         directory = "/mydata/bigdata/data/wikipediasub/"
-    #     else:
-    #         directory = "/mydata/bigdata/data/wikipedia/"
-    # elif args.wltype == "openstreet":
-    #     directory = "/mydata/bigdata/data/openstreet/parquet/"
-    #     args.column = "lon"
-    # elif args.wltype == "worse_data":
-    #     directory = "/mydata/bigdata/data/worse_data/"
-    #     args.column = "liuid"
-    # # gen_workload(directory, args.column)
-    # gen_range_workload("/mydata/bigdata/data/wikipedia/", "pagecount")
-    # gen_uniform_range_workload("../dataset/data/wiki/", "pagecount")
 
+    #*************************************************Cluster********************************************************
 
-    directory = "/mydata/Maps/"
-    f = open("./maps_workloadAware.workload", "w+")
-    print("Start read data {}......".format(directory))
-    all_data, individual_data, data_size = _obtain_data(directory, "lon")
-    print("Read data finish !")
-    generate_query_clustered(f, directory, "lon", all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    generate_point_query_clustered(f, directory, "lon", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    f.close()
+    # directory = "/mydata/Maps/"
+    # f = open("./maps_workloadAware.workload", "w+")
+    # print("Start read data {}......".format(directory))
+    # all_data, individual_data, data_size = _obtain_data(directory, "lon")
+    # print("Read data finish !")
+    # generate_query_clustered(f, directory, "lon", all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=20,
+    #                          queries_in_each_cluster=50, percentage=1)
+    # generate_point_query_clustered(f, directory, "lon", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
+    #                          queries_in_each_cluster=50, percentage=1)
+    # f.close()
 
 
     # directory = "/mydata/StoreSales/"
@@ -440,13 +458,42 @@ if __name__=="__main__":
     # f.close()
 
 
+    # directory = "/mydata/Wikipedia/"
+    # f = open("./wiki_workloadAware.workload", "w+")
+    # print("Start read data {}......".format(directory))
+    # all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
+    # print("Read data finish !")
+    # generate_query_clustered(f, directory, "pagecount", all_data, individual_data, data_size, selectivities=[ 0.00001], randomseed=0, cluster_amount=20,
+    #                          queries_in_each_cluster=50, percentage=1)
+    # generate_point_query_clustered(f, directory, "pagecount", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
+    #                          queries_in_each_cluster=50, percentage=1)
+    # f.close()
+
+
+# *************************************************Uniform********************************************************
+
+    directory = "/mydata/Maps/"
+    f = open("./maps_uniform.workload", "w+")
+    print("Start read data {}......".format(directory))
+    all_data, individual_data, data_size = _obtain_data(directory, "lon")
+    print("Read data finish !")
+    generate_query_uniform(f, all_data, individual_data, data_size, selectivities = [0.00001], query_amount = 1000)
+    generate_query_point(f, all_data, individual_data, data_size, query_amount = 1000)
+    f.close()
+
+
+    directory = "/mydata/StoreSales/"
+    f = open("./storesales_uniform.workload", "w+")
+    generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)
+    generate_query_point(f, all_data, individual_data, data_size, query_amount=1000)
+    f.close()
+
+
     directory = "/mydata/Wikipedia/"
-    f = open("./wiki_workloadAware.workload", "w+")
+    f = open("./wiki_uniform.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
     print("Read data finish !")
-    generate_query_clustered(f, directory, "pagecount", all_data, individual_data, data_size, selectivities=[ 0.00001], randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
-    generate_point_query_clustered(f, directory, "pagecount", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
-                             queries_in_each_cluster=50, percentage=1)
+    generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)
+    generate_query_point(f, all_data, individual_data, data_size, query_amount=1000)
     f.close()
