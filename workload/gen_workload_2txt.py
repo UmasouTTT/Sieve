@@ -477,13 +477,16 @@ if __name__=="__main__":
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "lon")
     print("Read data finish !")
-    generate_query_uniform(f, all_data, individual_data, data_size, selectivities = [0.00001], query_amount = 1000)
+    generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)
     generate_query_point(f, all_data, individual_data, data_size, query_amount = 1000)
     f.close()
 
 
     directory = "/mydata/StoreSales/"
     f = open("./storesales_uniform.workload", "w+")
+    print("Start read data {}......".format(directory))
+    all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
+    print("Read data finish !")
     generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)
     generate_query_point(f, all_data, individual_data, data_size, query_amount=1000)
     f.close()
