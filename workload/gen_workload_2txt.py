@@ -568,7 +568,7 @@ if __name__=="__main__":
 
 # *************************************************mix********************************************************
 
-    directory = "/mydata/Maps/"
+    directory = "/mydata/data_100/Maps/"
     f = open("./maps_cluster_mix.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "lon")
@@ -577,7 +577,7 @@ if __name__=="__main__":
     f.close()
 
 
-    directory = "/mydata/StoreSales/"
+    directory = "/mydata/data_100/StoreSales/"
     f = open("./storesales_uniform.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
@@ -586,7 +586,7 @@ if __name__=="__main__":
     f.close()
 
 
-    directory = "/mydata/Wikipedia/"
+    directory = "/mydata/data_100/Wikipedia/"
     f = open("./wiki_uniform.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
