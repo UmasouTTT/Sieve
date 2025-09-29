@@ -202,7 +202,8 @@ def generate_query_clustered_mix(file, all_data, individual_data, data_size, sel
         for selectivity in selectivities:
 
             if selectivity == 0:
-                range_lower, range_upper = center
+                range_lower = center
+                range_upper  = center
                 sigma = 10
             else:
                 range_size = selectivity * data_size
