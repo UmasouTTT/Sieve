@@ -180,7 +180,7 @@ def generate_query_point(file, all_data, individual_data, data_size, query_amoun
 
     return
 
-def generate_query_clustered_mix(file, directory, column, all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=50,
+def generate_query_clustered_mix(file, all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=50,
                              queries_in_each_cluster=10, percentage=1):
 
     random.seed(randomseed)
@@ -201,14 +201,16 @@ def generate_query_clustered_mix(file, directory, column, all_data, individual_d
 
         for selectivity in selectivities:
 
-            range_size = selectivity * data_size
-            range_lower, range_upper = _find_key_range(all_data, individual_data, center, range_size)
-
-            sigma = selectivity * data_size
+            if selectivity == 0:
+                range_lower, range_upper = center
+                sigma = 10
+            else:
+                range_size = selectivity * data_size
+                range_lower, range_upper = _find_key_range(all_data, individual_data, center, range_size)
+                sigma = selectivity * data_size
 
             # for each query
             for k in range(queries_in_each_cluster):
-
                 # determine if to let this query dimension invalid by percentage (i.e., cover the entire domain)
                 possibility = random.uniform(0, 1)
                 if possibility > percentage:
@@ -231,8 +233,13 @@ def generate_query_clustered_mix(file, directory, column, all_data, individual_d
                         lower1D, upper1D = upper1D, lower1D
                     queries.append([lower1D, upper1D])
 
-                print("range:{},{}".format(lower1D, upper1D))
-                file.write("range:{},{}\n".format(lower1D, upper1D))
+                if selectivity == 0:
+                    lower1D = random.choice([lower1D, upper1D])
+                    print("range:{},{}".format(lower1D, lower1D))
+                    file.write("range:{},{}\n".format(lower1D, lower1D))
+                else:
+                    print("range:{},{}".format(lower1D, upper1D))
+                    file.write("range:{},{}\n".format(lower1D, upper1D))
 
     # return queries
     return
@@ -493,7 +500,7 @@ def gen_workload_opt(directory, column):
 
 if __name__=="__main__":
 
-    #*************************************************Cluster********************************************************
+# *************************************************Cluster********************************************************
 
     # directory = "/mydata/Maps/"
     # f = open("./maps_workloadAware.workload", "w+")
@@ -529,13 +536,44 @@ if __name__=="__main__":
 
 # *************************************************Uniform********************************************************
 
+    # directory = "/mydata/Maps/"
+    # f = open("./maps_uniform.workload", "w+")
+    # print("Start read data {}......".format(directory))
+    # all_data, individual_data, data_size = _obtain_data(directory, "lon")
+    # print("Read data finish !")
+    # generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)
+    # generate_query_point(f, all_data, individual_data, data_size, query_amount = 1000)
+    # f.close()
+    #
+    #
+    # directory = "/mydata/StoreSales/"
+    # f = open("./storesales_uniform.workload", "w+")
+    # print("Start read data {}......".format(directory))
+    # all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
+    # print("Read data finish !")
+    # generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)
+    # generate_query_point(f, all_data, individual_data, data_size, query_amount=1000)
+    # f.close()
+    #
+    #
+    # directory = "/mydata/Wikipedia/"
+    # f = open("./wiki_uniform.workload", "w+")
+    # print("Start read data {}......".format(directory))
+    # all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
+    # print("Read data finish !")
+    # generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)
+    # generate_query_point(f, all_data, individual_data, data_size, query_amount=1000)
+    # f.close()
+
+
+# *************************************************mix********************************************************
+
     directory = "/mydata/Maps/"
-    f = open("./maps_uniform.workload", "w+")
+    f = open("./maps_cluster_mix.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "lon")
     print("Read data finish !")
-    generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)
-    generate_query_point(f, all_data, individual_data, data_size, query_amount = 1000)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], cluster_amount=20, queries_in_each_cluster=50)
     f.close()
 
 
@@ -544,8 +582,7 @@ if __name__=="__main__":
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
     print("Read data finish !")
-    generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)
-    generate_query_point(f, all_data, individual_data, data_size, query_amount=1000)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], cluster_amount=20, queries_in_each_cluster=50)
     f.close()
 
 
@@ -554,6 +591,5 @@ if __name__=="__main__":
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
     print("Read data finish !")
-    generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)
-    generate_query_point(f, all_data, individual_data, data_size, query_amount=1000)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], cluster_amount=20, queries_in_each_cluster=50)
     f.close()
