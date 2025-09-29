@@ -578,7 +578,7 @@ if __name__=="__main__":
 
 
     directory = "/mydata/data_100/StoreSales/"
-    f = open("./storesales_uniform.workload", "w+")
+    f = open("./storesales_cluster_mix.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
     print("Read data finish !")
@@ -587,7 +587,7 @@ if __name__=="__main__":
 
 
     directory = "/mydata/data_100/Wikipedia/"
-    f = open("./wiki_uniform.workload", "w+")
+    f = open("./wiki_cluster_mix.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
     print("Read data finish !")
