@@ -182,7 +182,7 @@ def generate_query_point(file, all_data, individual_data, data_size, query_amoun
 
 def generate_query_clustered_mix(file, all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=50,
                              queries_in_each_cluster=10, percentage=1):
-
+    file.write("Selectivity: {},{}\n".format(cluster_amount, queries_in_each_cluster))
     random.seed(randomseed)
     # all_data, individual_data, data_size = _obtain_data(directory, column)
     # print("Data range is {}-{}".format(data_list[0], data_list[-1]))
@@ -574,7 +574,9 @@ if __name__=="__main__":
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "lon")
     print("Read data finish !")
-    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], cluster_amount=20, queries_in_each_cluster=50)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=1, cluster_amount=20, queries_in_each_cluster=15)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=2, cluster_amount=30, queries_in_each_cluster=15)
     f.close()
 
 
@@ -583,7 +585,9 @@ if __name__=="__main__":
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
     print("Read data finish !")
-    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], cluster_amount=20, queries_in_each_cluster=50)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=1, cluster_amount=20, queries_in_each_cluster=15)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=2, cluster_amount=30, queries_in_each_cluster=15)
     f.close()
 
 
@@ -592,5 +596,7 @@ if __name__=="__main__":
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
     print("Read data finish !")
-    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], cluster_amount=20, queries_in_each_cluster=50)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=1, cluster_amount=20, queries_in_each_cluster=15)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=2, cluster_amount=30, queries_in_each_cluster=15)
     f.close()

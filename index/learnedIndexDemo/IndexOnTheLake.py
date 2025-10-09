@@ -70,7 +70,7 @@ class RootLakeIndex:
         files = os.listdir(self.directory)
         files = [self.directory + _ for _ in files]
         for file in files:
-            self.lakeindexs[column][file].workload_aware_update_filter_first(prelogfile)
+            self.lakeindexs[column][file].workload_aware_update(prelogfile)
 
     def return_segment_analysis(self, column):
         for file in self.lakeindexs[column]:
@@ -604,6 +604,82 @@ class LakeIndex:
             #     if key in data[seg]:
             #         seg.sub_segments[seg.find_subsegment_idx(key)].row_groups |= data[seg][key]
 
+
+
+    def assign_partition_num(self, segs, workload_inf, left_partition_num):
+        workload_based_score = {}
+        total_workload_score = 0
+        for seg in segs:
+            if seg not in workload_inf:
+                workload_based_score[seg] = 0
+            else:
+                workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1) * seg.seg_range()
+                total_workload_score += workload_based_score[seg]
+
+        workload_partition = {}
+
+        ideal_segs = set()
+        has_ideal_seg = True
+        total_workload_score_bak = total_workload_score
+        left_partition_num_bak = left_partition_num
+        while has_ideal_seg:
+            has_ideal_seg = False
+            for seg in segs:
+                if total_workload_score == 0:
+                    break
+                re_assgigned_partition_num = int(
+                    left_partition_num * (workload_based_score[seg] / total_workload_score))
+                ideal_partition_num = int((seg.segment_range[-1] - seg.segment_range[0]) * seg.slope)
+                if re_assgigned_partition_num > ideal_partition_num:
+                    has_ideal_seg = True
+                    ideal_segs.add(seg)
+                    workload_partition[seg] = ideal_partition_num
+                    left_partition_num -= ideal_partition_num
+                    total_workload_score -= workload_based_score[seg]
+
+        # if total_workload_score != 0:
+        #     for _ in ideal_segs:
+        #         if _ in segs:
+        #             segs.remove(_)
+        if total_workload_score == 0:
+            total_workload_score = total_workload_score_bak
+            left_partition_num = left_partition_num_bak
+            ideal_segs.clear()
+
+        # print("Ideal seg ids are {}".format([self.segments.index(_) for _ in ideal_segs]))
+        for seg in segs:
+            if seg not in ideal_segs:
+                workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
+        # print("Modified seg ids are {}".format([self.segments.index(_) for _ in workload_partition.keys()]))
+
+        # for seg in segs:
+        #     if seg not in ideal_segs:
+        #         workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
+
+        # filter segments need to be updated (greedy)
+        # sort by number of changed partitions
+
+        block_score = {}
+        for seg in self.segments:
+            seg_blocks = seg.get_rowgroup_id()
+            for _ in seg_blocks:
+                if _ not in block_score:
+                    block_score[_] = 0
+                block_score[_] += 1
+
+        seg_cost = {}
+        for seg in self.segments:
+            seg_cost[seg] = sum([1 / block_score[_] for _ in seg.get_rowgroup_id()])
+
+        for seg in workload_partition.keys():
+            print(self.segments.index(seg))
+            print(seg_cost[seg])
+
+        segs_by_update_degree = [seg for seg, p in
+                                 sorted(workload_partition.items(), key=lambda item: abs(item[1] - item[0].partition_num()) / seg_cost[item[0]])]
+
+        return segs_by_update_degree, workload_partition
+
     def _obtain_workload_feature(self, prelogfile):
         # access_feature: recorded with files
         workload_inf = {}
@@ -639,55 +715,13 @@ class LakeIndex:
         # print("normalized seg ranges are {}".format([float(_.seg_range()) / avg_seg_length for _ in self.segments]))
         for seg in self.segments:
             seg_block_score = sum([1 / block_score[_] for _ in seg_blocks])
-            workload_inf[seg] = workload_inf[seg] / float(float(seg.seg_range()) / avg_seg_length) / seg_block_score
+            # workload_inf[seg] = workload_inf[seg] / float(float(seg.seg_range()) / avg_seg_length) / seg_block_score
+            workload_inf[seg] = workload_inf[seg] / seg.seg_range()
         # normalization by p_num
         # for seg in self.segments:
         #    workload_inf[seg] = workload_inf[seg] / len(seg.sub_segments)
 
         return workload_inf
-
-    def assign_partition_num(self, segs, workload_inf, left_partition_num):
-        # estimate segments best-suited partition_num
-        # segments not being accessed:
-        workload_based_score = {}
-        total_workload_score = 0
-        for seg in segs:
-            if seg not in workload_inf:
-                workload_based_score[seg] = 0
-            else:
-                # score to be optimized (slope, access_freq, block_num, relative_width)
-                # workload_based_score[seg] = workload_inf[seg] * seg.slope * seg.get_rowgroups().count(
-                #     1) * seg.seg_range()
-                workload_based_score[seg] = workload_inf[seg] * seg.get_rowgroups().count(1)
-                total_workload_score += workload_based_score[seg]
-
-        # assign partition_num
-        # not accessed seg
-        workload_partition = {}
-        # for seg in segs:
-        #     workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
-
-        # # 策略2
-        # # ideal partition num
-        ideal_segs = set()
-        for seg in segs:
-            re_assgigned_partition_num = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
-            ideal_partition_num = int((seg.segment_range[-1] - seg.segment_range[0]) * seg.slope)
-            if re_assgigned_partition_num > ideal_partition_num:
-                ideal_segs.add(seg)
-                workload_partition[seg] = ideal_partition_num
-                left_partition_num -= ideal_partition_num
-                total_workload_score -= workload_based_score[seg]
-        for seg in segs:
-            if seg not in ideal_segs:
-                workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
-
-        # filter segments need to be updated (greedy)
-        # sort by number of changed partitions
-        segs_by_update_degree = [seg for seg, p in
-                                 sorted(workload_partition.items(), key=lambda item: abs(item[1] - item[0].partition_num()))]
-
-        return segs_by_update_degree, workload_partition
 
     def workload_aware_update_filter_first(self, prelogfile):
         workload_inf = self._obtain_workload_feature(prelogfile=prelogfile)
@@ -766,17 +800,42 @@ class LakeIndex:
     def workload_aware_update(self, prelogfile):
         workload_inf = self._obtain_workload_feature(prelogfile=prelogfile)
         print("present workload inf is : {}".format([workload_inf[_] for _ in workload_inf]))
+        if sum(list(workload_inf.values())) == 0:
+            return
         left_partition_num = args.partition_num
         segs_by_update_degree, workload_partition = self.assign_partition_num(self.segments, workload_inf, left_partition_num)
+
+        block_score = {}
+        for seg in self.segments:
+            seg_blocks = seg.get_rowgroup_id()
+            for _ in seg_blocks:
+                if _ not in block_score:
+                    block_score[_] = 0
+                block_score[_] += 1
 
         # filter (simplified)
         while True:
             if len(segs_by_update_degree) == 0:
                 break
 
+            _seg = segs_by_update_degree[0]
+            if _seg.partition_num() > workload_partition[_seg]:
+                avg_query_num = (sum([workload_inf[_]*_.seg_range() for _ in self.segments]) - workload_inf[_seg] * _seg.seg_range()) / (len(self.segments) - 1)
+                avg_block_num = (sum([_.get_rowgroups().count(1) for _ in self.segments]) - _seg.get_rowgroups().count(1)) / (len(self.segments) - 1)
+                avg_partition_num = (sum([len(_.sub_segments) for _ in self.segments]) - len(_seg.sub_segments)) / (len(self.segments) - 1)
+                block_per_query = avg_block_num * (1 - avg_partition_num / (avg_partition_num + abs(_seg.partition_num() - workload_partition[_seg]) / (len(self.segments) - 1)))
+                benefit = avg_query_num * block_per_query * 50000
+            else:
+                query_num = workload_inf[_seg] * _seg.seg_range()
+                block_per_query  = _seg.get_rowgroups().count(1) * (1 - _seg.partition_num() / workload_partition[_seg])
+                benefit = query_num * block_per_query * 50000
+
+            cost = sum([1 / block_score[_] * 50000 for _ in segs_by_update_degree[0].get_rowgroup_id()])
             # seg = segs_by_update_degree.pop(0)
             # if abs(seg.partition_num() - workload_partition[seg]) < args.p_num_change_threshold * args.partition_num:
-            if abs(segs_by_update_degree[0].partition_num() - workload_partition[segs_by_update_degree[0]]) < segs_by_update_degree[0].partition_num() * args.partition_change_threshold:
+            print("benefit is : {}, cost is : {}".format(benefit, cost))
+            if benefit < cost * args.partition_change_threshold:
+            # if benefit < cost:
                 # reassign
                 left_partition_num -= segs_by_update_degree[0].partition_num()
                 segs_by_update_degree.pop(0)
