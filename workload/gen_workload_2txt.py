@@ -390,7 +390,7 @@ def generate_point_query_clustered(file, directory, column, all_data, individual
     # return queries
     return
 
-def gen_uniform_workload(file_train, file_test, all_data, individual_data, data_size, selectivities=[0.00001], train_query_amount=1000, test_query_amount=100):
+def gen_uniform_workload(file_train, file_test, all_data, individual_data, data_size, selectivities=[0.00001, 0], train_query_amount=1000, test_query_amount=100):
     sizel = len(individual_data)
     for selectivity in selectivities:
         print("selectivity {} start".format(selectivity))
@@ -399,28 +399,27 @@ def gen_uniform_workload(file_train, file_test, all_data, individual_data, data_
         if selectivity == 0:
             select_length = 1
         else:
-            select_length = int(selectivity * data_size)
+            select_length = int(selectivity * sizel)
 
-        train_loopstep = int(data_size / train_query_amount)
-        test_loopstep = int(data_size / test_query_amount)
+        train_loopstep = int(sizel / train_query_amount)
+        test_loopstep = int(sizel / test_query_amount)
 
         train_start = random.randint(0, train_loopstep-1)
         test_start = random.randint(0, test_loopstep-1)
 
         for _ in range(train_query_amount):
             curends = min(train_start + select_length, sizel - 1)
-            print("range:{},{}".format(train_start, curends))
-            file_train.write("range:{},{}\n".format(train_start, curends))
+            print("range:{},{}".format(individual_data[train_start], individual_data[curends]))
+            file_train.write("range:{},{}\n".format(individual_data[train_start], individual_data[curends]))
             train_start += train_loopstep
 
         for _ in range(test_query_amount):
             curends = min(test_start + select_length, sizel - 1)
-            print("range:{},{}".format(test_start, curends))
-            file_test.write("range:{},{}\n".format(test_start, curends))
+            print("range:{},{}".format(individual_data[test_start], individual_data[curends]))
+            file_test.write("range:{},{}\n".format(individual_data[test_start], individual_data[curends]))
             test_start += test_loopstep
 
 
-        return
 
 def gen_range_workload_with_selectivity(file, directory, column, selectivities=[0.00001]):
     """
