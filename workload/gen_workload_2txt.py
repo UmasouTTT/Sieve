@@ -416,7 +416,7 @@ def gen_uniform_workload(file_train, file_test, all_data, individual_data, data_
         for _ in range(test_query_amount):
             curends = min(test_start + select_length, sizel - 1)
             print("range:{},{}".format(test_start, curends))
-            file_train.write("range:{},{}\n".format(test_start, curends))
+            file_test.write("range:{},{}\n".format(test_start, curends))
             test_start += test_loopstep
 
 
@@ -664,6 +664,6 @@ if __name__=="__main__":
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
     print("Read data finish !")
-    generate_query_uniform(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
+    gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
     f_train.close()
     f_test.close()
