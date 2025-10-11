@@ -283,6 +283,7 @@ class LakeIndex:
         table = pp.ParquetFile(self.file)
         num_of_row_groups = table.num_row_groups
         real_num_of_row_groups = self.segments[0].sub_segments[0].num_of_blocks()
+        print("Read blocks: {}, total blocks: {}".format(len(rgs), num_of_row_groups))
         for row_group_index in rgs:
             if row_group_index >= num_of_row_groups:
                 continue
@@ -588,10 +589,10 @@ class LakeIndex:
          _max：self.file中self.column属性的最大值
          num_of_row_groups：self.file中行组的个数
          """
-        print("Total segs is {}, changed segs is {}".format(len(self.segments), len(segs)))
+        #print("Total segs is {}, changed segs is {}".format(len(self.segments), len(segs)))
         cur_time = time.time()
         data, num_of_row_groups = self.workloadRegenerateParquet(segs)
-        #print("obtain reading regenerate parquet time is {} s".format(time.time() - cur_time))
+        print("obtain reading regenerate parquet time is {} s".format(time.time() - cur_time))
 
         cur_time = time.time()
         for seg in segs:
@@ -671,9 +672,9 @@ class LakeIndex:
         for seg in self.segments:
             seg_cost[seg] = sum([1 / block_score[_] for _ in seg.get_rowgroup_id()])
 
-        for seg in workload_partition.keys():
-            print(self.segments.index(seg))
-            print(seg_cost[seg])
+        # for seg in workload_partition.keys():
+        #     #print(self.segments.index(seg))
+        #     #print(seg_cost[seg])
 
         segs_by_update_degree = [seg for seg, p in
                                  sorted(workload_partition.items(), key=lambda item: abs(item[1] - item[0].partition_num()) / seg_cost[item[0]])]
@@ -725,12 +726,12 @@ class LakeIndex:
 
     def workload_aware_update_filter_first(self, prelogfile):
         workload_inf = self._obtain_workload_feature(prelogfile=prelogfile)
-        print("present workload inf is : {}".format([workload_inf[_] for _ in workload_inf]))
+        #print("present workload inf is : {}".format([workload_inf[_] for _ in workload_inf]))
         left_partition_num = args.partition_num
 
         # filter segments with avg access freq
         avg_access_freq = sum([workload_inf[_] for _ in workload_inf]) / len(workload_inf)
-        print("average acess freq is {}".format(avg_access_freq))
+        #print("average acess freq is {}".format(avg_access_freq))
         segs_2_update = []
         workload_based_score = {}
         total_workload_score = 0
@@ -787,11 +788,11 @@ class LakeIndex:
             left_partition_num = left_partition_num_bak
 
 
-        print("Ideal seg ids are {}".format([self.segments.index(_) for _ in ideal_segs]))
+        #print("Ideal seg ids are {}".format([self.segments.index(_) for _ in ideal_segs]))
         for seg in segs_2_update:
             # if seg not in ideal_segs:
             workload_partition[seg] = int(left_partition_num * (workload_based_score[seg] / total_workload_score))
-        print("Modified seg ids are {}".format([self.segments.index(_) for _ in workload_partition.keys()]))
+        #print("Modified seg ids are {}".format([self.segments.index(_) for _ in workload_partition.keys()]))
 
         self.regenerate_target_segs(segs_2_update, workload_partition)
 
@@ -799,7 +800,7 @@ class LakeIndex:
     # (sampling?) workload_inf:{seg_access_freq:{seg:freq}}
     def workload_aware_update(self, prelogfile):
         workload_inf = self._obtain_workload_feature(prelogfile=prelogfile)
-        print("present workload inf is : {}".format([workload_inf[_] for _ in workload_inf]))
+        #("present workload inf is : {}".format([workload_inf[_] for _ in workload_inf]))
         if sum(list(workload_inf.values())) == 0:
             return
         left_partition_num = args.partition_num
@@ -833,7 +834,7 @@ class LakeIndex:
             cost = sum([1 / block_score[_] * 50000 for _ in segs_by_update_degree[0].get_rowgroup_id()])
             # seg = segs_by_update_degree.pop(0)
             # if abs(seg.partition_num() - workload_partition[seg]) < args.p_num_change_threshold * args.partition_num:
-            print("benefit is : {}, cost is : {}".format(benefit, cost))
+           # print("benefit is : {}, cost is : {}".format(benefit, cost))
             if benefit < cost * args.partition_change_threshold:
             # if benefit < cost:
                 # reassign
@@ -843,7 +844,7 @@ class LakeIndex:
             else:
                 break
 
-        print("regenerate segs are {}".format([self.segments.index(_) for _ in segs_by_update_degree]))
+      #  print("regenerate segs are {}".format([self.segments.index(_) for _ in segs_by_update_degree]))
         # if benefit
         # regenerate
         self.regenerate_target_segs(segs_by_update_degree ,workload_partition)
@@ -957,5 +958,5 @@ if __name__ == "__main__":
     #lakeIndex.generateIndex()
     lakeIndex.generateIndexFromFile()
     result = lakeIndex.rough_range_search(327798978, 328416005)
-    print(len(result))
-    print(result)
+    #print(len(result))
+    #print(result)

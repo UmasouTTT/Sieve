@@ -432,10 +432,19 @@ if __name__=="__main__":
                   "/mydata/data_100/Maps/",
                   "/mydata/data_100/StoreSales/",
                   "/mydata/data_100/Wikipedia/",
+                  "/mydata/data_100/Maps/",
+                  "/mydata/data_100/StoreSales/",
+                  "/mydata/data_100/Wikipedia/",
+                  "/mydata/data_100/Maps/",
+                  "/mydata/data_100/StoreSales/",
+                  "/mydata/data_100/Wikipedia/",
                   "/mydata/data_100/Maps/"
                   ]
 
-    columns = ["ss_ticket_number", "pagecount", "lon", "ss_ticket_number", "pagecount", "lon"]
+    columns = ["ss_ticket_number", "pagecount", "lon",
+               "ss_ticket_number", "pagecount", "lon",
+               "ss_ticket_number", "pagecount", "lon",
+               "ss_ticket_number", "pagecount", "lon"]
 
     # prelogs = ["./prelogs/cluster/storesales_workloadAware.workload",
     #            "./prelogs/cluster/wiki_workloadAware.workload",
@@ -453,20 +462,49 @@ if __name__=="__main__":
                "./prelogs/uniform/maps_point.workload"
                ]
 
-    train_prelogs = ["./prelogs/cluster/with_predict/train/storesales_workloadAware.workload",
-               "./prelogs/cluster/with_predict/train/wiki_workloadAware.workload",
-               "./prelogs/cluster/with_predict/train/maps_workloadAware.workload",
-               "./prelogs/cluster/with_predict/train/storesales_workloadAware_point.workload",
-               "./prelogs/cluster/with_predict/train/wiki_workloadAware_point.workload",
-               "./prelogs/cluster/with_predict/train/maps_workloadAware_point.workload"
+    # train_prelogs = ["./prelogs/100GB/cluster/with_predict/train/storesales_workloadAware.workload",
+    #            "./prelogs/100GB/cluster/with_predict/train/wiki_workloadAware.workload",
+    #            "./prelogs/100GB/cluster/with_predict/train/maps_workloadAware.workload",
+    #            "./prelogs/100GB/cluster/with_predict/train/storesales_workloadAware_point.workload",
+    #            "./prelogs/100GB/cluster/with_predict/train/wiki_workloadAware_point.workload",
+    #            "./prelogs/100GB/cluster/with_predict/train/maps_workloadAware_point.workload",
+    #            "./prelogs/100GB/uniform/with_predict/train/storesales_uniform.workload",
+    #            "./prelogs/100GB/uniform/with_predict/train/wiki_uniform.workload",
+    #            "./prelogs/100GB/uniform/with_predict/train/maps_uniform.workload",
+    #            "./prelogs/100GB/uniform/with_predict/train/storesales_uniform_point.workload",
+    #            "./prelogs/100GB/uniform/with_predict/train/wiki_uniforme_point.workload",
+    #            "./prelogs/100GB/uniform/with_predict/train/maps_uniform_point.workload"
+    #            ]
+    #
+    # predict_prelog = ["./prelogs/100GB/cluster/with_predict/predict/storesales_workloadAware.workload",
+    #            "./prelogs/100GB/cluster/with_predict/predict/wiki_workloadAware.workload",
+    #            "./prelogs/100GB/cluster/with_predict/predict/maps_workloadAware.workload",
+    #            "./prelogs/100GB/cluster/with_predict/predict/storesales_workloadAware_point.workload",
+    #            "./prelogs/100GB/cluster/with_predict/predict/wiki_workloadAware_point.workload",
+    #            "./prelogs/100GB/cluster/with_predict/predict/maps_workloadAware_point.workload",
+    #           "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform.workload",
+    #           "./prelogs/100GB/uniform/with_predict/predict/wiki_uniform.workload",
+    #           "./prelogs/100GB/uniform/with_predict/predict/maps_uniform.workload",
+    #           "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform_point.workload",
+    #           "./prelogs/100GB/uniform/with_predict/predict/wiki_uniform_point.workload",
+    #           "./prelogs/100GB/uniform/with_predict/predict/maps_uniform_point.workload"
+    #            ]
+
+
+    train_prelogs = ["./prelogs/100GB/cluster/mix/with_predict/train/storesales_cluster_mix.workload",
+                    "./prelogs/100GB/cluster/mix/with_predict/train/wiki_cluster_mix.workload",
+                     "./prelogs/100GB/cluster/mix/with_predict/train/maps_cluster_mix.workload",
+                     "./prelogs/100GB/uniform/mix/with_predict/train/storesales_uniform_mix.workload",
+                    "./prelogs/100GB/uniform/mix/with_predict/train/wiki_uniform_mix.workload",
+                     "./prelogs/100GB/uniform/mix/with_predict/train/maps_uniform_mix.workload",
                ]
 
-    predict_prelog = ["./prelogs/cluster/with_predict/predict/storesales_workloadAware.workload",
-               "./prelogs/cluster/with_predict/predict/wiki_workloadAware.workload",
-               "./prelogs/cluster/with_predict/predict/maps_workloadAware.workload",
-               "./prelogs/cluster/with_predict/predict/storesales_workloadAware_point.workload",
-               "./prelogs/cluster/with_predict/predict/wiki_workloadAware_point.workload",
-               "./prelogs/cluster/with_predict/predict/maps_workloadAware_point.workload"
+    predict_prelog = ["./prelogs/100GB/cluster/mix/with_predict/predict/storesales_cluster_mix.workload",
+                    "./prelogs/100GB/cluster/mix/with_predict/predict/wiki_cluster_mix.workload",
+                     "./prelogs/100GB/cluster/mix/with_predict/predict/maps_cluster_mix.workload",
+                     "./prelogs/100GB/uniform/mix/with_predict/predict/storesales_uniform_mix.workload",
+                    "./prelogs/100GB/uniform/mix/with_predict/predict/wiki_uniform_mix.workload",
+                     "./prelogs/100GB/uniform/mix/with_predict/predict/maps_uniform_mix.workload",
                ]
 
     cuckoo_scripts = ["./runstoresales.sh",
@@ -501,12 +539,12 @@ if __name__=="__main__":
                      "../../../cuckoo-index/mapsworkloadlog/"
                      ]
 
-    errors = [100, 100, 70000, 100, 100, 70000]
-    for i in range(len(prelogs)):
-        print("test on column {}".format(columns[i]))
+    errors = [100, 100, 70000, 100, 100, 70000, 100, 100, 70000, 100, 100, 70000]
+    for i in range(len(train_prelogs)):
+        print("test on prelog {}".format(train_prelogs[i]))
         args.segment_error = errors[i]
-        compareCurDataset(directorys[i], columns[i], prelogs[i])
-        #compareCurDataset_with_train(directorys[i], columns[i], train_prelogs[i], predict_prelog[i])
+        # compareCurDataset(directorys[i], columns[i], prelogs[i])
+        compareCurDataset_with_train(directorys[i], columns[i], train_prelogs[i], predict_prelog[i])
         # parquets2csvs(directorys[i], cuckoo_datadir[i])
         # shutil.copy2(prelogs[i], cuckoo_workloads[i])
         # if not os.path.exists(cuckoo_logdir[i]):
