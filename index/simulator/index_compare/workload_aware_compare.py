@@ -491,20 +491,31 @@ if __name__=="__main__":
     #            ]
 
 
-    train_prelogs = ["./prelogs/100GB/cluster/mix/with_predict/train/storesales_cluster_mix.workload",
-                    "./prelogs/100GB/cluster/mix/with_predict/train/wiki_cluster_mix.workload",
-                     "./prelogs/100GB/cluster/mix/with_predict/train/maps_cluster_mix.workload",
-                     "./prelogs/100GB/uniform/mix/with_predict/train/storesales_uniform_mix.workload",
-                    "./prelogs/100GB/uniform/mix/with_predict/train/wiki_uniform_mix.workload",
-                     "./prelogs/100GB/uniform/mix/with_predict/train/maps_uniform_mix.workload",
-               ]
+    # train_prelogs = ["./prelogs/100GB/cluster/mix/with_predict/train/storesales_cluster_mix.workload",
+    #                 "./prelogs/100GB/cluster/mix/with_predict/train/wiki_cluster_mix.workload",
+    #                  "./prelogs/100GB/cluster/mix/with_predict/train/maps_cluster_mix.workload",
+    #                  "./prelogs/100GB/uniform/mix/with_predict/train/storesales_uniform_mix.workload",
+    #                 "./prelogs/100GB/uniform/mix/with_predict/train/wiki_uniform_mix.workload",
+    #                  "./prelogs/100GB/uniform/mix/with_predict/train/maps_uniform_mix.workload",
+    #            ]
+    #
+    # predict_prelog = ["./prelogs/100GB/cluster/mix/with_predict/predict/storesales_cluster_mix.workload",
+    #                 "./prelogs/100GB/cluster/mix/with_predict/predict/wiki_cluster_mix.workload",
+    #                  "./prelogs/100GB/cluster/mix/with_predict/predict/maps_cluster_mix.workload",
+    #                  "./prelogs/100GB/uniform/mix/with_predict/predict/storesales_uniform_mix.workload",
+    #                 "./prelogs/100GB/uniform/mix/with_predict/predict/wiki_uniform_mix.workload",
+    #                  "./prelogs/100GB/uniform/mix/with_predict/predict/maps_uniform_mix.workload",
+    #            ]
 
-    predict_prelog = ["./prelogs/100GB/cluster/mix/with_predict/predict/storesales_cluster_mix.workload",
-                    "./prelogs/100GB/cluster/mix/with_predict/predict/wiki_cluster_mix.workload",
-                     "./prelogs/100GB/cluster/mix/with_predict/predict/maps_cluster_mix.workload",
-                     "./prelogs/100GB/uniform/mix/with_predict/predict/storesales_uniform_mix.workload",
-                    "./prelogs/100GB/uniform/mix/with_predict/predict/wiki_uniform_mix.workload",
-                     "./prelogs/100GB/uniform/mix/with_predict/predict/maps_uniform_mix.workload",
+    train_prelogs = ["./prelogs/100GB/uniform/mix/with_predict/train/storesales_uniform_mix.workload",
+                     "./prelogs/100GB/uniform/with_predict/train/storesales_uniform.workload",
+                     "./prelogs/100GB/uniform/with_predict/train/storesales_uniform_point.workload"
+                      ]
+
+
+    predict_prelog = ["./prelogs/100GB/uniform/mix/with_predict/predict/storesales_uniform_mix.workload",
+                      "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform.workload",
+                      "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform_point.workload"
                ]
 
     cuckoo_scripts = ["./runstoresales.sh",

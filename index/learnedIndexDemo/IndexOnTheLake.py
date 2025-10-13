@@ -647,6 +647,9 @@ class LakeIndex:
             left_partition_num = left_partition_num_bak
             ideal_segs.clear()
 
+        if total_workload_score == 0:
+            return None, None
+
         # print("Ideal seg ids are {}".format([self.segments.index(_) for _ in ideal_segs]))
         for seg in segs:
             if seg not in ideal_segs:
@@ -805,6 +808,8 @@ class LakeIndex:
             return
         left_partition_num = args.partition_num
         segs_by_update_degree, workload_partition = self.assign_partition_num(self.segments, workload_inf, left_partition_num)
+        if segs_by_update_degree is None:
+            return
 
         block_score = {}
         for seg in self.segments:
@@ -841,6 +846,8 @@ class LakeIndex:
                 left_partition_num -= segs_by_update_degree[0].partition_num()
                 segs_by_update_degree.pop(0)
                 segs_by_update_degree, workload_partition = self.assign_partition_num(segs_by_update_degree, workload_inf, left_partition_num)
+                if segs_by_update_degree is None:
+                    return
             else:
                 break
 
