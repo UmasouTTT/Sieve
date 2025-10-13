@@ -90,9 +90,10 @@ def longterm_trace(datasetdir, column, prelog, window_length):
             print("sieve-10 regenerate by workload time is {} s".format(time.time() - curtime))
             sieve_10_workload_ans = sieve_10_workload.range_search(searchrange, column)
 
-            print("For query {}, New Sieve 0.1: {}, Sieve 1: {}, Sieve 10: {}".format(sieve_0_workload_ans, sieve_1_workload_ans,
+            print("New Sieve 0.1: {}, Sieve 1: {}, Sieve 10: {}".format(sieve_0_workload_ans, sieve_1_workload_ans,
                                                                                          sieve_10_workload_ans))
 
+            print("Improvement: {}, {}, {}".format((sieve_0_ans - sieve_0_workload_ans)/sieve_0_ans, (sieve_1_ans - sieve_1_workload_ans)/sieve_1_ans, (sieve_10_ans - sieve_10_workload_ans)/sieve_10_ans))
 
 
 def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelog):
