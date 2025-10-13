@@ -509,6 +509,7 @@ def getcuckooinfo(cuckoologdir):
 
 if __name__=="__main__":
     current_path = os.getcwd()
+
     directorys = ["/mydata/data_100/StoreSales/",
                   "/mydata/data_100/Wikipedia/",
                   "/mydata/data_100/Maps/",
@@ -589,6 +590,11 @@ if __name__=="__main__":
     #                  "./prelogs/100GB/uniform/mix/with_predict/predict/maps_uniform_mix.workload",
     #            ]
 
+    longterm_prelogs = ["/prelogs/100GB/longterm/shuffle/storesales_cluster_longterm_mix.workload",
+                        "/prelogs/100GB/longterm/shuffle/wiki_cluster_longterm_mix.workload",
+                        "/prelogs/100GB/longterm/shuffle/maps_cluster_longterm_mix.workload"
+    ]
+
     train_prelogs = ["./prelogs/100GB/uniform/mix/with_predict/train/storesales_uniform_mix.workload",
                      "./prelogs/100GB/uniform/with_predict/train/storesales_uniform.workload",
                      "./prelogs/100GB/uniform/with_predict/train/storesales_uniform_point.workload"
@@ -637,7 +643,10 @@ if __name__=="__main__":
         print("test on prelog {}".format(train_prelogs[i]))
         args.segment_error = errors[i]
         # compareCurDataset(directorys[i], columns[i], prelogs[i])
-        compareCurDataset_with_train(directorys[i], columns[i], train_prelogs[i], predict_prelog[i])
+        # compareCurDataset_with_train(directorys[i], columns[i], train_prelogs[i], predict_prelog[i])
+        longterm_trace(directorys[i], columns[i], longterm_prelogs[i], 600)
+
+
         # parquets2csvs(directorys[i], cuckoo_datadir[i])
         # shutil.copy2(prelogs[i], cuckoo_workloads[i])
         # if not os.path.exists(cuckoo_logdir[i]):
