@@ -601,68 +601,68 @@ if __name__=="__main__":
 
 # # *************************************************longterm mix********************************************************
 #
-#     directory = "/mydata/data_100/Maps/"
-#     f = open("./maps_cluster_mix.workload", "w+")
-#     print("Start read data {}......".format(directory))
-#     all_data, individual_data, data_size = _obtain_data(directory, "lon")
-#     print("Read data finish !")
-#     generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
-#     generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=1, cluster_amount=20, queries_in_each_cluster=15)
-#     generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=2, cluster_amount=30, queries_in_each_cluster=15)
-#     f.close()
-#
-#
-#     directory = "/mydata/data_100/StoreSales/"
-#     f = open("./storesales_cluster_mix.workload", "w+")
-#     print("Start read data {}......".format(directory))
-#     all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
-#     print("Read data finish !")
-#     generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
-#     generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=1, cluster_amount=20, queries_in_each_cluster=15)
-#     generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=2, cluster_amount=30, queries_in_each_cluster=15)
-#     f.close()
-#
-#
-#     directory = "/mydata/data_100/Wikipedia/"
-#     f = open("./wiki_cluster_mix.workload", "w+")
-#     print("Start read data {}......".format(directory))
-#     all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
-#     print("Read data finish !")
-#     generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
-#     generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=1, cluster_amount=20, queries_in_each_cluster=15)
-#     generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=2, cluster_amount=30, queries_in_each_cluster=15)
-#     f.close()
-
-
-# # *************************************************uniform********************************************************
     directory = "/mydata/data_100/Maps/"
-    f_train = open("./maps_uniform_train.workload", "w+")
-    f_test = open("./maps_uniform_test.workload", "w+")
+    f = open("./maps_cluster_longterm_mix.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "lon")
     print("Read data finish !")
-    gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
-    f_train.close()
-    f_test.close()
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=20, queries_in_each_cluster=15)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=30, queries_in_each_cluster=15)
+    f.close()
 
 
     directory = "/mydata/data_100/StoreSales/"
-    f_train = open("./storesales_uniform_train.workload", "w+")
-    f_test = open("./storesales_uniform_test.workload", "w+")
+    f = open("./storesales_cluster_longterm_mix.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
     print("Read data finish !")
-    gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
-    f_train.close()
-    f_test.close()
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=20, queries_in_each_cluster=15)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=30, queries_in_each_cluster=15)
+    f.close()
 
 
     directory = "/mydata/data_100/Wikipedia/"
-    f_train = open("./wiki_uniform_train.workload", "w+")
-    f_test = open("./wiki_uniform_test.workload", "w+")
+    f = open("./wiki_cluster_longterm_mix.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
     print("Read data finish !")
-    gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
-    f_train.close()
-    f_test.close()
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=20, queries_in_each_cluster=15)
+    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=30, queries_in_each_cluster=15)
+    f.close()
+
+
+# # *************************************************uniform********************************************************
+#     directory = "/mydata/data_100/Maps/"
+#     f_train = open("./maps_uniform_train.workload", "w+")
+#     f_test = open("./maps_uniform_test.workload", "w+")
+#     print("Start read data {}......".format(directory))
+#     all_data, individual_data, data_size = _obtain_data(directory, "lon")
+#     print("Read data finish !")
+#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
+#     f_train.close()
+#     f_test.close()
+#
+#
+#     directory = "/mydata/data_100/StoreSales/"
+#     f_train = open("./storesales_uniform_train.workload", "w+")
+#     f_test = open("./storesales_uniform_test.workload", "w+")
+#     print("Start read data {}......".format(directory))
+#     all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
+#     print("Read data finish !")
+#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
+#     f_train.close()
+#     f_test.close()
+#
+#
+#     directory = "/mydata/data_100/Wikipedia/"
+#     f_train = open("./wiki_uniform_train.workload", "w+")
+#     f_test = open("./wiki_uniform_test.workload", "w+")
+#     print("Start read data {}......".format(directory))
+#     all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
+#     print("Read data finish !")
+#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
+#     f_train.close()
+#     f_test.close()
