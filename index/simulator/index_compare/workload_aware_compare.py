@@ -13,6 +13,88 @@ from index.learnedIndexDemo.IndexOnTheLake import *
 from index.FIT.FITingTree import *
 import copy
 
+
+def longterm_trace(datasetdir, column, prelog, window_length):
+    indexdumpdirs = [args.minmaxIndexDir, args.learnedIndexDir]
+    for indexdumpdir in indexdumpdirs:
+        if not os.path.exists(indexdumpdir):
+            os.makedirs(indexdumpdir)
+
+    sieve_0 = RootLakeIndex(datasetdir, [column])
+    curtime = time.time()
+    sieve_0.generateIndexes("sieve-0.1")
+    print("sieve-0.1 initialization time is {} s".format(time.time() - curtime))
+
+    sieve_1 = RootLakeIndex(datasetdir, [column])
+    curtime = time.time()
+    sieve_1.generateIndexes("sieve-1")
+    print("sieve-1 initialization time is {} s".format(time.time() - curtime))
+
+    sieve_10 = RootLakeIndex(datasetdir, [column])
+    curtime = time.time()
+    sieve_10.generateIndexes("sieve-10")
+    print("sieve-10 initialization time is {} s".format(time.time() - curtime))
+
+    f = open(prelog, "r+", encoding="UTF-8")
+    query_id = 0
+
+    regenerate_windows = []
+    for line in f:
+        if "selectivity" in line:
+            continue
+        elif "range" in line or "point" in line:
+            query_id += 1
+            tempv = line.strip().split(":")[1]
+            if "range" in line:
+                searchrange = [int(tempv.split(",")[0]), int(tempv.split(",")[1])]
+            else:
+                searchrange = [int(tempv), int(tempv)]
+
+            regenerate_windows.append(searchrange)
+
+            if len(regenerate_windows) > window_length:
+                while len(regenerate_windows) > window_length:
+                    regenerate_windows.pop(0)
+
+
+            # sieve-0.1查询
+            sieve_0_ans = sieve_0.range_search(searchrange, column)
+
+            # sieve-1查询
+            sieve_1_ans = sieve_1.range_search(searchrange, column)
+
+            # sieve-10查询
+            sieve_10_ans = sieve_10.range_search(searchrange, column)
+
+            print("For query {}, origin Sieve 0.1: {}, Sieve 1: {}, Sieve 10: {}".format(sieve_0_ans, sieve_1_ans, sieve_10_ans))
+
+
+            # sieve01-workload
+            sieve_0_workload = copy.deepcopy(sieve_0)
+            curtime = time.time()
+            sieve_0_workload.regenerate_by_workload(column, regenerate_windows)
+            print("sieve-0.1 regenerate by workload time is {} s".format(time.time() - curtime))
+            sieve_0_workload_ans = sieve_0_workload.range_search(searchrange, column)
+
+            # sieve1-workload
+            sieve_1_workload = copy.deepcopy(sieve_1)
+            curtime = time.time()
+            sieve_1_workload.regenerate_by_workload(column, regenerate_windows)
+            print("sieve-1 regenerate by workload time is {} s".format(time.time() - curtime))
+            sieve_1_workload_ans = sieve_1_workload.range_search(searchrange, column)
+
+            # sieve10-workload
+            sieve_10_workload = copy.deepcopy(sieve_10)
+            curtime = time.time()
+            sieve_10_workload.regenerate_by_workload(column, regenerate_windows)
+            print("sieve-10 regenerate by workload time is {} s".format(time.time() - curtime))
+            sieve_10_workload_ans = sieve_10_workload.range_search(searchrange, column)
+
+            print("For query {}, New Sieve 0.1: {}, Sieve 1: {}, Sieve 10: {}".format(sieve_0_workload_ans, sieve_1_workload_ans,
+                                                                                         sieve_10_workload_ans))
+
+
+
 def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelog):
     indexnum = 8
     indexdumpdirs = [args.minmaxIndexDir, args.learnedIndexDir]

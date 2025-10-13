@@ -689,20 +689,28 @@ class LakeIndex:
         workload_inf = {}
         for seg in self.segments:
             workload_inf[seg] = 0
-        f = open(prelogfile, "r+", encoding="UTF-8")
-        for line in f:
-            if "selectivity" in line:
-                continue
-            elif "range" in line or "point" in line:
-                tempv = line.strip().split(":")[1]
-                if "range" in line:
-                    searchrange = [int(tempv.split(",")[0]), int(tempv.split(",")[1])]
-                else:
-                    searchrange = [int(tempv), int(tempv)]
-            for seg in self.segments:
-                if seg.intersect(searchrange[0], searchrange[1]):
-                    workload_inf[seg] += 1
-        f.close()
+
+        if isinstance(prelogfile, str):
+            f = open(prelogfile, "r+", encoding="UTF-8")
+            for line in f:
+                if "selectivity" in line:
+                    continue
+                elif "range" in line or "point" in line:
+                    tempv = line.strip().split(":")[1]
+                    if "range" in line:
+                        searchrange = [int(tempv.split(",")[0]), int(tempv.split(",")[1])]
+                    else:
+                        searchrange = [int(tempv), int(tempv)]
+                for seg in self.segments:
+                    if seg.intersect(searchrange[0], searchrange[1]):
+                        workload_inf[seg] += 1
+            f.close()
+        elif isinstance(prelogfile, list):
+            for _ in prelogfile:
+                searchrange = [_[0], _[1]]
+                for seg in self.segments:
+                    if seg.intersect(searchrange[0], searchrange[1]):
+                        workload_inf[seg] += 1
 
         # normalization by range
         avg_seg_length = float(sum([_.seg_range() for _ in self.segments]) / len(self.segments))
