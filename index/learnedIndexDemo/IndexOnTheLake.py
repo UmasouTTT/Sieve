@@ -66,11 +66,14 @@ class RootLakeIndex:
         self.lakeindexs[column][file].update(_value, rgid)
 
     def regenerate_by_workload(self, column, prelogfile):
+        self.workload_aware_regenerate_max_time = 0
         self.directory = self.directory if self.directory.endswith("/") else self.directory + "/"
         files = os.listdir(self.directory)
         files = [self.directory + _ for _ in files]
         for file in files:
+            start_time = time.time()
             self.lakeindexs[column][file].workload_aware_update(prelogfile)
+            self.workload_aware_regenerate_max_time = max(time.time()  - start_time, self.workload_aware_regenerate_max_time)
 
     def return_segment_analysis(self, column):
         for file in self.lakeindexs[column]:

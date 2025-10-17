@@ -39,9 +39,24 @@ def longterm_trace(datasetdir, column, prelog, window_length):
     query_id = 0
 
     regenerate_windows = []
+    sieve_0_results = []
+    sieve_1_results = []
+    sieve_10_results = []
+    sieve_0_workload_results = []
+    sieve_1_workload_results = []
+    sieve_10_workload_results = []
+    sieve_0_regenerate_time = []
+    sieve_1_regenerate_time = []
+    sieve_10_regenerate_time = []
     for line in f:
-        if "selectivity" in line:
-            continue
+        if "workload pattern:" in line:
+            print("For present workload Pattern, average workload aware improvement is {}, {}, {}".format((sum(sieve_0_results) - sum(sieve_0_workload_results)) / sum(sieve_0_results),
+                                                                                                          (sum(sieve_1_results) - sum(sieve_1_workload_results)) / sum(sieve_1_results),
+                                                                                                          (sum(sieve_10_results) - sum(sieve_10_workload_results)) / sum(sieve_10_results)
+                                                                                                          ))
+            print("Total regenerate time is {}, {}, {}, parallel is {}, {}, {}".format(sum([_[1] for _ in sieve_0_regenerate_time]), sum([_[1] for _ in sieve_1_regenerate_time]), sum([_[1] for _ in sieve_10_regenerate_time]),
+                                                                                       sum([_[0] for _ in sieve_0_regenerate_time]), sum([_[0] for _ in sieve_1_regenerate_time]), sum([_[0] for _ in sieve_10_regenerate_time])))
+
         elif "range" in line or "point" in line:
             query_id += 1
             tempv = line.strip().split(":")[1]
@@ -59,12 +74,15 @@ def longterm_trace(datasetdir, column, prelog, window_length):
 
             # sieve-0.1查询
             sieve_0_ans = len(sieve_0.range_search(searchrange, column))
+            sieve_0_results.append(sieve_0_ans)
 
             # sieve-1查询
             sieve_1_ans = len(sieve_1.range_search(searchrange, column))
+            sieve_1_results.append(sieve_1_ans)
 
             # sieve-10查询
             sieve_10_ans = len(sieve_10.range_search(searchrange, column))
+            sieve_10_results.append(sieve_10_ans)
 
             print("For query {}, origin Sieve 0.1: {}, Sieve 1: {}, Sieve 10: {}".format(sieve_0_ans, sieve_1_ans, sieve_10_ans))
 
@@ -74,26 +92,37 @@ def longterm_trace(datasetdir, column, prelog, window_length):
             curtime = time.time()
             sieve_0_workload.regenerate_by_workload(column, regenerate_windows)
             print("sieve-0.1 regenerate by workload time is {} s".format(time.time() - curtime))
+            sieve_0_regenerate_time.append([sieve_0_workload.workload_aware_regenerate_max_time, time.time() - curtime])
             sieve_0_workload_ans = len(sieve_0_workload.range_search(searchrange, column))
+            sieve_0_workload_results.append(sieve_0_workload_ans)
+
 
             # sieve1-workload
             sieve_1_workload = copy.deepcopy(sieve_1)
             curtime = time.time()
             sieve_1_workload.regenerate_by_workload(column, regenerate_windows)
             print("sieve-1 regenerate by workload time is {} s".format(time.time() - curtime))
+            sieve_1_regenerate_time.append([sieve_1_workload.workload_aware_regenerate_max_time, time.time() - curtime])
             sieve_1_workload_ans = len(sieve_1_workload.range_search(searchrange, column))
+            sieve_1_workload_results.append(sieve_1_workload_ans)
+
 
             # sieve10-workload
             sieve_10_workload = copy.deepcopy(sieve_10)
             curtime = time.time()
             sieve_10_workload.regenerate_by_workload(column, regenerate_windows)
             print("sieve-10 regenerate by workload time is {} s".format(time.time() - curtime))
+            sieve_10_regenerate_time.append([sieve_10_workload.workload_aware_regenerate_max_time, time.time() - curtime])
             sieve_10_workload_ans = len(sieve_10_workload.range_search(searchrange, column))
+            sieve_10_workload_results.append(sieve_10_workload_ans)
+
 
             print("New Sieve 0.1: {}, Sieve 1: {}, Sieve 10: {}".format(sieve_0_workload_ans, sieve_1_workload_ans,
                                                                                          sieve_10_workload_ans))
 
             print("Improvement: {}, {}, {}".format((sieve_0_ans - sieve_0_workload_ans)/sieve_0_ans, (sieve_1_ans - sieve_1_workload_ans)/sieve_1_ans, (sieve_10_ans - sieve_10_workload_ans)/sieve_10_ans))
+
+
 
 
 def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelog):
@@ -640,12 +669,16 @@ if __name__=="__main__":
                      ]
 
     errors = [100, 100, 70000, 100, 100, 70000, 100, 100, 70000, 100, 100, 70000]
-    for i in range(len(train_prelogs)):
-        print("test on prelog {}".format(train_prelogs[i]))
-        args.segment_error = errors[i]
-        # compareCurDataset(directorys[i], columns[i], prelogs[i])
-        # compareCurDataset_with_train(directorys[i], columns[i], train_prelogs[i], predict_prelog[i])
-        longterm_trace(directorys[i], columns[i], longterm_prelogs[i], 600)
+    for _ in [0.8, 1, 1.2, 1.5, 2]:
+        for j in [100, 200, 300, 500]:
+            args.partition_change_threshold = _
+            print("Present Config is: threshold: {}, windows length:{}".format(_, j))
+            for i in range(len(train_prelogs)):
+                print("test on prelog {}".format(train_prelogs[i]))
+                args.segment_error = errors[i]
+                # compareCurDataset(directorys[i], columns[i], prelogs[i])
+                # compareCurDataset_with_train(directorys[i], columns[i], train_prelogs[i], predict_prelog[i])
+                longterm_trace(directorys[i], columns[i], longterm_prelogs[i], j)
 
 
         # parquets2csvs(directorys[i], cuckoo_datadir[i])

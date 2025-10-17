@@ -1,3 +1,4 @@
+workload pattern: cluster_amount=10, queries_in_each_cluster=15
 range:48436,48436
 range:7786,8122
 range:215821,218890
@@ -598,6 +599,7 @@ range:10501,12814
 range:217135,217135
 range:43585,44406
 range:8228,8230
+workload pattern: cluster_amount=20, queries_in_each_cluster=15
 range:8224,8224
 range:42458,42483
 range:217184,217209
@@ -1798,6 +1800,7 @@ range:12770,16781
 range:6364,6959
 range:14217,14250
 range:5542,5550
+workload pattern: cluster_amount=30, queries_in_each_cluster=15
 range:16825,17714
 range:58181,58181
 range:4459,4784
