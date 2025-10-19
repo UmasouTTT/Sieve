@@ -50,6 +50,8 @@ def longterm_trace(datasetdir, column, prelog, window_length):
     sieve_10_regenerate_time = []
     for line in f:
         if "workload pattern:" in line:
+            if len(sieve_0_results) <= 0:
+                continue
             print("For present workload Pattern, average workload aware improvement is {}, {}, {}".format((sum(sieve_0_results) - sum(sieve_0_workload_results)) / sum(sieve_0_results),
                                                                                                           (sum(sieve_1_results) - sum(sieve_1_workload_results)) / sum(sieve_1_results),
                                                                                                           (sum(sieve_10_results) - sum(sieve_10_workload_results)) / sum(sieve_10_results)
@@ -84,7 +86,7 @@ def longterm_trace(datasetdir, column, prelog, window_length):
             sieve_10_ans = len(sieve_10.range_search(searchrange, column))
             sieve_10_results.append(sieve_10_ans)
 
-            print("For query {}, origin Sieve 0.1: {}, Sieve 1: {}, Sieve 10: {}".format(sieve_0_ans, sieve_1_ans, sieve_10_ans))
+            print("For query {}, origin Sieve 0.1: {}, Sieve 1: {}, Sieve 10: {}".format(query_id, sieve_0_ans, sieve_1_ans, sieve_10_ans))
 
 
             # sieve01-workload
