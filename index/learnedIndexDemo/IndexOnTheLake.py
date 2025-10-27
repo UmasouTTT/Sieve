@@ -16,6 +16,7 @@ from index.util import *
 from bitarray.util import *
 from index.learnedIndexDemo.Rowgroupdict import Rowgroupdict
 import pickle
+import concurrent.futures
 import threading
 from concurrent.futures import ThreadPoolExecutor, wait, ALL_COMPLETED
 from collections import OrderedDict
@@ -70,10 +71,32 @@ class RootLakeIndex:
         self.directory = self.directory if self.directory.endswith("/") else self.directory + "/"
         files = os.listdir(self.directory)
         files = [self.directory + _ for _ in files]
-        for file in files:
-            start_time = time.time()
-            self.lakeindexs[column][file].workload_aware_update(prelogfile)
-            self.workload_aware_regenerate_max_time = max(time.time()  - start_time, self.workload_aware_regenerate_max_time)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
+
+            futures = []
+
+            for file in files:
+                process_func = self.lakeindexs[column][file].workload_aware_update
+                future = executor.submit(process_func, prelogfile)
+                futures.append(future)
+
+            for future in concurrent.futures.as_completed(futures):
+                try:
+                    result = future.result()
+                except Exception as e:
+                    self.results.append({
+                        'file_path': file,
+                        'result': str(e),
+                        'status': 'error'
+                    })
+                    print(f"处理失败 {file}: {str(e)}")
+
+        return
+
+        # for file in files:
+        #     start_time = time.time()
+        #     self.lakeindexs[column][file].workload_aware_update(prelogfile)
+        #     self.workload_aware_regenerate_max_time = max(time.time()  - start_time, self.workload_aware_regenerate_max_time)
 
     def return_segment_analysis(self, column):
         for file in self.lakeindexs[column]:
