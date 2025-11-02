@@ -164,7 +164,7 @@ def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelo
     sieve_10_workload = copy.deepcopy(sieve_10)
     curtime = time.time()
     sieve_10_workload.regenerate_by_workload(column, train_prelog)
-    print("sieve-1 regenerate by workload time is {} s".format(time.time() - curtime))
+    print("sieve-10 regenerate by workload time is {} s".format(time.time() - curtime))
     fitingtree = FIT(datasetdir, [column])
     curtime = time.time()
     fitingtree.generateIndexes()
