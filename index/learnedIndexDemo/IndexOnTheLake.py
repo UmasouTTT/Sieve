@@ -316,6 +316,8 @@ class LakeIndex:
         sorted_segs = sorted(segs, key=lambda x:x.segment_range[0])
         seg_idx = 0
         for _ in sorted(data.keys()):
+            if seg_idx >= len(segs):
+                break
             present_seg = sorted_segs[seg_idx]
             if _ < present_seg.segment_range[0]:
                 continue
