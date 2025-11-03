@@ -310,22 +310,42 @@ class LakeIndex:
         num_of_row_groups = table.num_row_groups
         real_num_of_row_groups = self.segments[0].sub_segments[0].num_of_blocks()
         print("Read blocks: {}, total blocks: {}".format(len(rgs), num_of_row_groups))
-        for row_group_index in rgs:
-            if row_group_index >= num_of_row_groups:
-                continue
-            row_group_contents = table.read_row_group(row_group_index, columns=[self.column])
-            for record in row_group_contents.column(self.column):
-                if str(record) == 'None':
-                    continue
-                record = getRecord(record)
-                for seg in segs:
-                    if record < seg.segment_range[0] or record > seg.segment_range[1]:
-                        continue
-                    if record not in datas[seg]:
-                        datas[seg][record] = bitarray(real_num_of_row_groups)
-                        datas[seg][record].setall(0)
-                    datas[seg][record][row_group_index] = 1
-                    break
+        if len(segs) <= 0:
+            return datas, real_num_of_row_groups
+        data, num_of_row_groups = self.indexParquet()
+        sorted_segs = sorted(segs, key=lambda x:x.segment_range[0])
+        seg_idx = 0
+        for _ in sorted(data.keys()):
+            present_seg = sorted_segs[seg_idx]
+            if _ >= present_seg.segment_range[0] and _ <= present_seg.segment_range[1]:
+                datas[present_seg][_] = data[_]
+            else:
+                while True:
+                    seg_idx += 1
+                    if seg_idx >= len(segs):
+                        print("Wrong key: {}, not seg satisfied".format(_))
+                        break
+                    present_seg = sorted_segs[seg_idx]
+                    if _ >= present_seg.segment_range[0] and _ <= present_seg.segment_range[1]:
+                        datas[present_seg][_] = data[_]
+                        break
+        
+        # for row_group_index in rgs:
+        #     if row_group_index >= num_of_row_groups:
+        #         continue
+        #     row_group_contents = table.read_row_group(row_group_index, columns=[self.column])
+        #     for record in row_group_contents.column(self.column):
+        #         if str(record) == 'None':
+        #             continue
+        #         record = getRecord(record)
+        #         for seg in segs:
+        #             if record < seg.segment_range[0] or record > seg.segment_range[1]:
+        #                 continue
+        #             if record not in datas[seg]:
+        #                 datas[seg][record] = bitarray(real_num_of_row_groups)
+        #                 datas[seg][record].setall(0)
+        #             datas[seg][record][row_group_index] = 1
+        #             break
 
         return datas, real_num_of_row_groups
 
