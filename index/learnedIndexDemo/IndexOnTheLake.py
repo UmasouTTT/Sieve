@@ -317,6 +317,8 @@ class LakeIndex:
         seg_idx = 0
         for _ in sorted(data.keys()):
             present_seg = sorted_segs[seg_idx]
+            if _ < present_seg.segment_range[0]:
+                continue
             if _ >= present_seg.segment_range[0] and _ <= present_seg.segment_range[1]:
                 datas[present_seg][_] = data[_]
             else:
@@ -326,6 +328,8 @@ class LakeIndex:
                         print("Wrong key: {}, not seg satisfied".format(_))
                         break
                     present_seg = sorted_segs[seg_idx]
+                    if _ < present_seg.segment_range[0]:
+                        continue
                     if _ >= present_seg.segment_range[0] and _ <= present_seg.segment_range[1]:
                         datas[present_seg][_] = data[_]
                         break
