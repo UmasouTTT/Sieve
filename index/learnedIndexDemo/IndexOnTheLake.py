@@ -329,7 +329,7 @@ class LakeIndex:
                         break
                     present_seg = sorted_segs[seg_idx]
                     if _ < present_seg.segment_range[0]:
-                        continue
+                        break
                     if _ >= present_seg.segment_range[0] and _ <= present_seg.segment_range[1]:
                         datas[present_seg][_] = data[_]
                         break
