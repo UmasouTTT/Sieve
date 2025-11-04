@@ -295,11 +295,13 @@ class LakeIndex:
                 datas[record][row_group_index] = 1
         return datas, num_of_row_groups
 
-    def workloadRegenerateParquet(self, segs):
+    def workloadRegenerateParquet(self, segs, workload_partition):
         # datas = {seg:{value:rowgroup}}
         datas = {}
         rgs = set()
         for seg in segs:
+            if workload_partition[seg] == 0:
+                continue
             datas[seg] = {}
             for subseg in seg.sub_segments:
                 rgs = rgs.union(subseg.get_row_group_set())
@@ -643,15 +645,20 @@ class LakeIndex:
          """
         #print("Total segs is {}, changed segs is {}".format(len(self.segments), len(segs)))
         cur_time = time.time()
-        data, num_of_row_groups = self.workloadRegenerateParquet(segs)
+        data, num_of_row_groups = self.workloadRegenerateParquet(segs, workload_partition)
         print("obtain reading regenerate parquet time is {} s".format(time.time() - cur_time))
 
         cur_time = time.time()
         for seg in segs:
             seg.sub_segments.clear()
-            seg.build_middle_layer(workload_partition[seg], num_of_row_groups)
-            for key in data[seg].keys():
-                seg.sub_segments[seg.find_subsegment_idx(key)].row_groups |= data[seg][key]
+            if workload_partition[seg] == 0:
+                rgs = seg.get_rowgroups()
+                seg.build_middle_layer(workload_partition[seg], num_of_row_groups)
+                seg.sub_segments[0] = rgs
+            else:
+                seg.build_middle_layer(workload_partition[seg], num_of_row_groups)
+                for key in data[seg].keys():
+                    seg.sub_segments[seg.find_subsegment_idx(key)].row_groups |= data[seg][key]
         #print("obtain assigning block time is {} s".format(time.time() - cur_time))
             # for key in range(seg.segment_range[0], seg.segment_range[-1]):
             #     if key in data[seg]:
@@ -891,12 +898,15 @@ class LakeIndex:
                 avg_partition_num = (sum([len(_.sub_segments) for _ in self.segments]) - len(_seg.sub_segments)) / (len(self.segments) - 1)
                 block_per_query = avg_block_num * (1 - avg_partition_num / (avg_partition_num + abs(_seg.partition_num() - workload_partition[_seg]) / (len(self.segments) - 1)))
                 benefit = avg_query_num * block_per_query * 50000
+                print("Reduce, Seg: {}, query_num is {}, block_num is {}, partition_num is {}, block_per_query is {}, benefit is {}".format(self.segments.index(_seg), avg_query_num, avg_block_num, avg_partition_num, block_per_query, benefit))
             else:
                 query_num = workload_inf[_seg] * _seg.seg_range()
                 block_per_query  = _seg.get_rowgroups().count(1) * (1 - _seg.partition_num() / workload_partition[_seg])
                 benefit = query_num * block_per_query * 50000
+                print("Add, Seg:{}, query_num is {}, block_num is {}, partition_num is {}, block_per_query is {}, benefit is {}".format(self.segments.index(_seg), query_num, _seg.get_rowgroups().count(1), _seg.partition_num(), block_per_query, benefit))
 
             cost = sum([1 / block_score[_] * 50000 for _ in segs_by_update_degree[0].get_rowgroup_id()])
+            print("Cost is : {}".format(cost))
             # seg = segs_by_update_degree.pop(0)
             # if abs(seg.partition_num() - workload_partition[seg]) < args.p_num_change_threshold * args.partition_num:
            # print("benefit is : {}, cost is : {}".format(benefit, cost))
