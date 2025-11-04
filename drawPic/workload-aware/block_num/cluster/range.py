@@ -30,12 +30,12 @@ for i in range(datasetnum):#四种选择度
 x_names = ["Wikipedia(Sparse)", "Maps(Sparse)", "StoreSales(Dense)"]
 totalblks = [6762, 9600, 5769]
 indexfilterblks = [
-    [4505.8, 1793.7, 16.6],
-    [4341.5, 1344.5, 12.9],
-    [3802.3, 494.8, 10.5],
-    [3758.6, 413.4, 10.3],
-    [3667.3, 265.0,  9.9],
-    [3657.9, 250.7, 9.8]
+    [4561.08, 1792.77, 16.24,],
+    [4102.04, 853.83,  10.29,],
+    [3917.82, 495.16,  10.11,],
+    [3827.01, 325.79,  9.90, ],
+    [3798.08, 268.39,  9.63, ],
+    [3787.60, 237.30,  10.01,],
 ]
 
 #算sieve-0.1的假阳率
@@ -43,12 +43,12 @@ indexfilterblks = [
 #     print((indexfilterblks[3][i]-indexfilterblks[6][i])/indexfilterblks[3][i])
 
 indexfilterblktexts = [
-    ["4.5k", "1.8k", 8.5],
-    ["4.34k", "1.3k", 7.2],
-    ["3.8k", "0.5k", 2.6],
-    ["3.75k", "0.4k", 2.6],
-    ["3.6k", "0.26k",  2.0],
-    ["3.6k", "0.25k", 2.0]
+    [4561.08, 1792.77, 16.24],
+    [4102.04, 853.83,  10.29],
+    [3917.82, 495.16,  10.11],
+    [3827.01, 325.79,  9.90],
+    [3798.08, 268.39,  9.63],
+    [3787.60, 237.30,  10.01],
 ]
 
 ys = []
@@ -84,5 +84,5 @@ plt.xticks(x_ticks, x_names, rotation=0, fontsize=fontsize)
 # plt.xlabel('Dataset', fontsize=fontsize+2)
 plt.ylabel('Scan Ratio(%)', fontsize=fontsize+1, fontweight='bold', labelpad=0)
 plt.tight_layout()
-plt.savefig("point_query.pdf", bbox_inches='tight')
+plt.savefig("range_query.pdf", bbox_inches='tight')
 plt.show()

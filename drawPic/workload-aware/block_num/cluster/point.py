@@ -4,7 +4,7 @@ import numpy as np
 from matplotlib import pyplot as plt
 
 
-plt.figure(figsize=(8, 3.8))
+plt.figure(figsize=(8, 6))
 
 datasetnum = 3
 index_num = 6
@@ -37,13 +37,14 @@ totalblks = [6762, 9600, 5769]
 #  sieve10
 #  w_sieve10
 # ]
+
 indexfilterblks = [
-    [3717.9, 1601.9, 6.9],
-    [2035.6, 652.5, 3.1],
-    [1483.1, 454.3, 1.5],
-    [766.0, 268.2, 1.1],
-    [615.3, 220.7, 1.1],
-    [269.1, 140.5, 1.0],
+    [3715.23, 1601.85, 6.99,],
+    [2030.26, 616.6,   1.64,],
+    [1477.08, 454.53,  1.61,],
+    [753.62,  263.31,  1.47,],
+    [613.8,   220.75,  1.03,],
+    [183.16,  135.82,  1.46,],
 ]
 
 #算sieve-0.1的假阳率
@@ -51,12 +52,12 @@ indexfilterblks = [
 #     print((indexfilterblks[3][i]-indexfilterblks[6][i])/indexfilterblks[3][i])
 
 indexfilterblktexts = [
-    [3717.9, 1601.9, 6.9],
-    [2035.6, 652.5, 3.1],
-    [1483.1, 454.3, 1.5],
-    [766.0, 268.2, 1.1],
-    [615.3, 220.7, 1.1],
-    [269.1, 140.5, 1.0],
+    [3715.23, 1601.85, 6.99],
+    [2030.26, 616.6,  1.64],
+    [1477.08, 454.53,  1.61],
+    [753.62, 263.31,  1.47],
+    [613.8, 220.75,  1.03],
+    [183.16, 135.82,  1.46],
 ]
 
 ys = []
@@ -76,7 +77,7 @@ for i in range(datasetnum):
     for j in range(len(tempx)):
         plt.text(tempx[j], ys[j][i] * 1.05, indexfilterblktexts[j][i], ha='center', rotation=0, fontsize=12, color=colors[j])
 
-plt.yscale('log')
+# plt.yscale('log')
 for i in range(index_num):
     if i in [1, 3, 5]:
         plt.bar(xs[i], ys[i], width=bar_width, label=labels[i], color=colors[i], hatch="/")
@@ -84,7 +85,7 @@ for i in range(index_num):
         plt.bar(xs[i], ys[i], width=bar_width, label=labels[i], color=colors[i])
 
 handles, labels = plt.gca().get_legend_handles_labels()
-plt.legend(handles, labels, bbox_to_anchor=(0.88, 1.035), loc='upper center', ncol=1, borderpad=0.4, handletextpad=0.3, columnspacing=1, fontsize=fontsize, borderaxespad=0.5, frameon=False, handlelength=1.5)
+plt.legend(handles, labels, bbox_to_anchor=(0.8, 1), loc='upper center', ncol=1, borderpad=0.4, handletextpad=0.3, columnspacing=1, fontsize=fontsize, borderaxespad=0.5, frameon=False, handlelength=1.5)
 plt.minorticks_off()  # 去掉最小的刻度
 # plt.title("ss_ticket_number")
 plt.xticks(x_ticks, x_names, rotation=0, fontsize=fontsize)
