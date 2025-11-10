@@ -103,5 +103,5 @@ plt.tick_params('y', pad=1) #设置ticks到坐标轴的距离
 # plt.xlabel('Dataset', fontsize=fontsize+2)
 plt.ylabel('Query end to end time\n(indexing+executing)', fontsize=fontsize+4, fontweight='bold', labelpad=1)#labelpad设置lab与坐标轴的距离
 plt.tight_layout()
-plt.savefig("p2p_point_query.pdf", bbox_inches='tight')
+plt.savefig("cluster_p2p_point_query.pdf", bbox_inches='tight')
 plt.show()

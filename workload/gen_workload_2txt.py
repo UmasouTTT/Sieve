@@ -181,9 +181,10 @@ def generate_query_point(file, all_data, individual_data, data_size, query_amoun
 
     return
 
-def generate_query_clustered_mix(file, all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=50,
+def generate_query_clustered_mix(file_train, file_test, all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=50,
                              queries_in_each_cluster=10, percentage=1):
-    file.write("Selectivity: {},{}\n".format(cluster_amount, queries_in_each_cluster))
+    file_train.write("Selectivity: {},{}\n".format(cluster_amount, queries_in_each_cluster))
+    file_test.write("Selectivity: {},{}\n".format(cluster_amount, queries_in_each_cluster))
     random.seed(randomseed)
     # all_data, individual_data, data_size = _obtain_data(directory, column)
     # print("Data range is {}-{}".format(data_list[0], data_list[-1]))
@@ -238,10 +239,41 @@ def generate_query_clustered_mix(file, all_data, individual_data, data_size, sel
                 if selectivity == 0:
                     lower1D = random.choice([lower1D, upper1D])
                     print("range:{},{}".format(lower1D, lower1D))
-                    file.write("range:{},{}\n".format(lower1D, lower1D))
+                    file_train.write("range:{},{}\n".format(lower1D, lower1D))
                 else:
                     print("range:{},{}".format(lower1D, upper1D))
-                    file.write("range:{},{}\n".format(lower1D, upper1D))
+                    file_train.write("range:{},{}\n".format(lower1D, upper1D))
+
+            for k in range(queries_in_each_cluster):
+                # determine if to let this query dimension invalid by percentage (i.e., cover the entire domain)
+                possibility = random.uniform(0, 1)
+                if possibility > percentage:
+                    lower1D = individual_data[0]
+                    upper1D = individual_data[-1]
+                    queries.append([lower1D, upper1D])
+                else:
+                    # determin the lower bound
+                    lower1D = int(random.gauss(range_lower, sigma))
+                    upper1D = int(random.gauss(range_upper, sigma))
+                    if lower1D <= individual_data[0]:
+                        lower1D = individual_data[0]
+                    if lower1D >= individual_data[-1]:
+                        lower1D = individual_data[-1]
+                    if upper1D <= individual_data[0]:
+                        upper1D = individual_data[0]
+                    if upper1D >= individual_data[-1]:
+                        upper1D = individual_data[-1]
+                    if lower1D > upper1D:
+                        lower1D, upper1D = upper1D, lower1D
+                    queries.append([lower1D, upper1D])
+
+                if selectivity == 0:
+                    lower1D = random.choice([lower1D, upper1D])
+                    print("range:{},{}".format(lower1D, lower1D))
+                    file_test.write("range:{},{}\n".format(lower1D, lower1D))
+                else:
+                    print("range:{},{}".format(lower1D, upper1D))
+                    file_test.write("range:{},{}\n".format(lower1D, upper1D))
 
     # return queries
     return
@@ -601,38 +633,71 @@ if __name__=="__main__":
 
 # # *************************************************longterm mix********************************************************
 #
+    # directory = "/mydata/data_100/Maps/"
+    # f = open("./maps_cluster_longterm_mix.workload", "w+")
+    # print("Start read data {}......".format(directory))
+    # all_data, individual_data, data_size = _obtain_data(directory, "lon")
+    # print("Read data finish !")
+    # generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
+    # generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=20, queries_in_each_cluster=15)
+    # generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=30, queries_in_each_cluster=15)
+    # f.close()
+    #
+    #
+    # directory = "/mydata/data_100/StoreSales/"
+    # f = open("./storesales_cluster_longterm_mix.workload", "w+")
+    # print("Start read data {}......".format(directory))
+    # all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
+    # print("Read data finish !")
+    # generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
+    # generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=20, queries_in_each_cluster=15)
+    # generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=30, queries_in_each_cluster=15)
+    # f.close()
+    #
+    #
+    # directory = "/mydata/data_100/Wikipedia/"
+    # f = open("./wiki_cluster_longterm_mix.workload", "w+")
+    # print("Start read data {}......".format(directory))
+    # all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
+    # print("Read data finish !")
+    # generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
+    # generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=20, queries_in_each_cluster=15)
+    # generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=30, queries_in_each_cluster=15)
+    # f.close()
+
+    # # *************************************************mix********************************************************
+
     directory = "/mydata/data_100/Maps/"
-    f = open("./maps_cluster_longterm_mix.workload", "w+")
+    f_train = open("./maps_cluster_mix.workload", "w+")
+    f_test = open("./maps_cluster_mix_test.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "lon")
     print("Read data finish !")
-    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
-    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=20, queries_in_each_cluster=15)
-    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=30, queries_in_each_cluster=15)
-    f.close()
+    generate_query_clustered_mix(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
+    f_train.close()
+    f_test.close()
 
 
     directory = "/mydata/data_100/StoreSales/"
-    f = open("./storesales_cluster_longterm_mix.workload", "w+")
+    f_train = open("./storesales_cluster_mix.workload", "w+")
+    f_test = open("./storesales_cluster_mix_test.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
     print("Read data finish !")
-    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
-    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=20, queries_in_each_cluster=15)
-    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=30, queries_in_each_cluster=15)
-    f.close()
+    generate_query_clustered_mix(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
+    f_train.close()
+    f_test.close()
 
 
     directory = "/mydata/data_100/Wikipedia/"
-    f = open("./wiki_cluster_longterm_mix.workload", "w+")
+    f_train = open("./wiki_cluster_mix.workload", "w+")
+    f_test = open("./wiki_cluster_mix_test.workload", "w+")
     print("Start read data {}......".format(directory))
     all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
     print("Read data finish !")
-    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
-    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=20, queries_in_each_cluster=15)
-    generate_query_clustered_mix(f, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=30, queries_in_each_cluster=15)
-    f.close()
-
+    generate_query_clustered_mix(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)
+    f_train.close()
+    f_test.close()
 
 # # *************************************************uniform********************************************************
 #     directory = "/mydata/data_100/Maps/"

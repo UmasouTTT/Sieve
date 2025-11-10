@@ -19,6 +19,11 @@ class Segment:
         self.insert_threshold = 0
         self.unionrgs = False
         self.rgs = None
+        self.workload_benefit = -1
+        self.workload_cost = -1
+        self.ideal_pnum = (self.segment_range[-1] - self.segment_range[0]) * self.slope
+        if self.segment_range[-1] == self.segment_range[0]:
+            self.ideal_pnum = 1
         # print("Start building middle layer ...")
         #self.build_middle_layer()
 

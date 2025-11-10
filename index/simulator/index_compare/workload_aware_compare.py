@@ -125,6 +125,109 @@ def longterm_trace(datasetdir, column, prelog, window_length):
             print("Improvement: {}, {}, {}".format((sieve_0_ans - sieve_0_workload_ans)/sieve_0_ans, (sieve_1_ans - sieve_1_workload_ans)/sieve_1_ans, (sieve_10_ans - sieve_10_workload_ans)/sieve_10_ans))
 
 
+def evaluate_performance(index, prelog, column):
+    total_blocks = 0
+    exp_num = 0
+    search_time = 0
+    f = open(prelog, "r+", encoding="UTF-8")
+    for line in f:
+        if "range" in line or "point" in line:
+            tempv = line.strip().split(":")[1]
+            if "range" in line:
+                searchrange = [int(tempv.split(",")[0]), int(tempv.split(",")[1])]
+            else:
+                searchrange = [int(tempv), int(tempv)]
+            exp_num += 1
+
+
+            # minmax查询
+            curtime = time.time()
+            result = index.range_search(searchrange, column)
+
+            search_time[0] += time.time() - curtime
+            total_blocks[0] += len(result)
+
+    return search_time / exp_num, total_blocks /exp_num
+
+def estimate_threshold(opt_blocks, origin_blocks, index, column):
+    false_blocks_per_seg = origin_blocks - opt_blocks
+    block_per_seg = index.return_blocks_per_segment(column)
+    print("false blocks per seg:{}, block per seg:{}".format(false_blocks_per_seg, block_per_seg))
+    return block_per_seg / false_blocks_per_seg
+
+def dynamic_threshold_with_train(datasetdir, column, train_prelog, predict_prelog):
+    indexnum = 8
+    indexdumpdirs = [args.minmaxIndexDir, args.learnedIndexDir]
+    for indexdumpdir in indexdumpdirs:
+        if not os.path.exists(indexdumpdir):
+            os.makedirs(indexdumpdir)
+    # 创建各种索引
+    # opt
+    fitingtree = FIT(datasetdir, [column])
+    curtime = time.time()
+    fitingtree.generateIndexes()
+    print("fiting(learned) initialization time is {} s".format(time.time() - curtime))
+    opt_search_time, opt_blocks = evaluate_performance(fitingtree, predict_prelog, column)
+
+    # sieve0.1
+    args.partition_num = 1000
+    sieve_0 = RootLakeIndex(datasetdir, [column])
+    curtime = time.time()
+    sieve_0.generateIndexes("sieve-0.1")
+    print("sieve-0.1 initialization time is {} s".format(time.time() - curtime))
+    sieve0_search_time, sieve0_blocks = evaluate_performance(sieve_0, predict_prelog, column)
+
+    args.partition_change_threshold = estimate_threshold(opt_blocks, sieve0_blocks, sieve_0, column)
+
+    sieve_0_workload = copy.deepcopy(sieve_0)
+    curtime = time.time()
+    sieve_0_workload.regenerate_by_workload(column, train_prelog)
+    print("sieve-0.1 regenerate by workload time is {} s".format(time.time() - curtime))
+    wsieve0_search_time, wsieve0_blocks = evaluate_performance(sieve_0_workload, predict_prelog, column)
+
+
+
+    # sieve1
+    args.partition_num = 10000
+    sieve_1 = RootLakeIndex(datasetdir, [column])
+    curtime = time.time()
+    sieve_1.generateIndexes("sieve-1")
+    print("sieve-1 initialization time is {} s".format(time.time() - curtime))
+    sieve1_search_time, sieve1_blocks = evaluate_performance(sieve_1, predict_prelog, column)
+
+    args.partition_change_threshold = estimate_threshold(opt_blocks, sieve1_blocks, sieve_1, column)
+
+    sieve_1_workload = copy.deepcopy(sieve_1)
+    curtime = time.time()
+    sieve_1_workload.regenerate_by_workload(column, train_prelog)
+    print("sieve-1 regenerate by workload time is {} s".format(time.time() - curtime))
+    wsieve1_search_time, wsieve1_blocks = evaluate_performance(sieve_1_workload, predict_prelog, column)
+
+
+
+    # sieve10
+
+    args.partition_num = 100000
+    sieve_10 = RootLakeIndex(datasetdir, [column])
+    curtime = time.time()
+    sieve_10.generateIndexes("sieve-10")
+    print("sieve-10 initialization time is {} s".format(time.time() - curtime))
+    sieve10_search_time, sieve10_blocks = evaluate_performance(sieve_10, predict_prelog, column)
+
+    args.partition_change_threshold = estimate_threshold(opt_blocks, sieve10_blocks, sieve_10, column)
+
+    sieve_10_workload = copy.deepcopy(sieve_10)
+    curtime = time.time()
+    sieve_10_workload.regenerate_by_workload(column, train_prelog)
+    print("sieve-10 regenerate by workload time is {} s".format(time.time() - curtime))
+    wsieve10_search_time, wsieve10_blocks = evaluate_performance(sieve_10_workload, predict_prelog, column)
+
+    print(
+        "for dataset {}, column {}\n, sieve0.1-sieve1-sieve10 avg blks is {}\n, workload aware sieve is {}, opt is {}, search time is {}".format(
+         datasetdir, column, [sieve0_blocks, sieve1_blocks, sieve10_blocks], opt_blocks, [sieve0_search_time, sieve1_search_time, sieve10_search_time]))
+
+    print("Workload aware sieve is {}, improvement is {}".format([wsieve0_blocks, wsieve1_blocks, wsieve10_blocks], [(sieve0_blocks - wsieve0_blocks)/sieve0_blocks, (sieve1_blocks - wsieve1_blocks)/sieve1_blocks, (sieve10_blocks - wsieve10_blocks)/sieve10_blocks]))
+
 
 
 def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelog):
@@ -577,66 +680,72 @@ if __name__=="__main__":
                "./prelogs/uniform/maps_point.workload"
                ]
 
-    # train_prelogs = ["./prelogs/100GB/cluster/with_predict/train/storesales_workloadAware.workload",
-    #            "./prelogs/100GB/cluster/with_predict/train/wiki_workloadAware.workload",
-    #            "./prelogs/100GB/cluster/with_predict/train/maps_workloadAware.workload",
+    # train_prelogs = ["./prelogs/100GB/cluster/with_predict/train/storesales_workloadAware_range.workload",
+    #            "./prelogs/100GB/cluster/with_predict/train/wiki_workloadAware_range.workload",
+    #            "./prelogs/100GB/cluster/with_predict/train/maps_workloadAware_range.workload",
     #            "./prelogs/100GB/cluster/with_predict/train/storesales_workloadAware_point.workload",
     #            "./prelogs/100GB/cluster/with_predict/train/wiki_workloadAware_point.workload",
     #            "./prelogs/100GB/cluster/with_predict/train/maps_workloadAware_point.workload",
-    #            "./prelogs/100GB/uniform/with_predict/train/storesales_uniform.workload",
-    #            "./prelogs/100GB/uniform/with_predict/train/wiki_uniform.workload",
-    #            "./prelogs/100GB/uniform/with_predict/train/maps_uniform.workload",
+    #            ]
+    #
+    # predict_prelog = ["./prelogs/100GB/cluster/with_predict/predict/storesales_workloadAware_range.workload",
+    #            "./prelogs/100GB/cluster/with_predict/predict/wiki_workloadAware_range.workload",
+    #            "./prelogs/100GB/cluster/with_predict/predict/maps_workloadAware_range.workload",
+    #            "./prelogs/100GB/cluster/with_predict/predict/storesales_workloadAware_point.workload",
+    #            "./prelogs/100GB/cluster/with_predict/predict/wiki_workloadAware_point.workload",
+    #            "./prelogs/100GB/cluster/with_predict/predict/maps_workloadAware_point.workload",
+    #            ]
+    #
+    # train_prelogs = [
+    #            "./prelogs/100GB/uniform/with_predict/train/storesales_uniform_range.workload",
+    #            "./prelogs/100GB/uniform/with_predict/train/wiki_uniform_range.workload",
+    #            "./prelogs/100GB/uniform/with_predict/train/maps_uniform_range.workload",
     #            "./prelogs/100GB/uniform/with_predict/train/storesales_uniform_point.workload",
     #            "./prelogs/100GB/uniform/with_predict/train/wiki_uniforme_point.workload",
     #            "./prelogs/100GB/uniform/with_predict/train/maps_uniform_point.workload"
     #            ]
     #
-    # predict_prelog = ["./prelogs/100GB/cluster/with_predict/predict/storesales_workloadAware.workload",
-    #            "./prelogs/100GB/cluster/with_predict/predict/wiki_workloadAware.workload",
-    #            "./prelogs/100GB/cluster/with_predict/predict/maps_workloadAware.workload",
-    #            "./prelogs/100GB/cluster/with_predict/predict/storesales_workloadAware_point.workload",
-    #            "./prelogs/100GB/cluster/with_predict/predict/wiki_workloadAware_point.workload",
-    #            "./prelogs/100GB/cluster/with_predict/predict/maps_workloadAware_point.workload",
-    #           "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform.workload",
-    #           "./prelogs/100GB/uniform/with_predict/predict/wiki_uniform.workload",
-    #           "./prelogs/100GB/uniform/with_predict/predict/maps_uniform.workload",
+    # predict_prelog = [
+    #           "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform_range.workload",
+    #           "./prelogs/100GB/uniform/with_predict/predict/wiki_uniform_range.workload",
+    #           "./prelogs/100GB/uniform/with_predict/predict/maps_uniform_range.workload",
     #           "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform_point.workload",
     #           "./prelogs/100GB/uniform/with_predict/predict/wiki_uniform_point.workload",
     #           "./prelogs/100GB/uniform/with_predict/predict/maps_uniform_point.workload"
     #            ]
 
 
-    # train_prelogs = ["./prelogs/100GB/cluster/mix/with_predict/train/storesales_cluster_mix.workload",
-    #                 "./prelogs/100GB/cluster/mix/with_predict/train/wiki_cluster_mix.workload",
-    #                  "./prelogs/100GB/cluster/mix/with_predict/train/maps_cluster_mix.workload",
-    #                  "./prelogs/100GB/uniform/mix/with_predict/train/storesales_uniform_mix.workload",
-    #                 "./prelogs/100GB/uniform/mix/with_predict/train/wiki_uniform_mix.workload",
-    #                  "./prelogs/100GB/uniform/mix/with_predict/train/maps_uniform_mix.workload",
-    #            ]
-    #
-    # predict_prelog = ["./prelogs/100GB/cluster/mix/with_predict/predict/storesales_cluster_mix.workload",
-    #                 "./prelogs/100GB/cluster/mix/with_predict/predict/wiki_cluster_mix.workload",
-    #                  "./prelogs/100GB/cluster/mix/with_predict/predict/maps_cluster_mix.workload",
-    #                  "./prelogs/100GB/uniform/mix/with_predict/predict/storesales_uniform_mix.workload",
-    #                 "./prelogs/100GB/uniform/mix/with_predict/predict/wiki_uniform_mix.workload",
-    #                  "./prelogs/100GB/uniform/mix/with_predict/predict/maps_uniform_mix.workload",
-    #            ]
+    train_prelogs = ["./prelogs/100GB/cluster/mix/with_predict/train/storesales_cluster_mix.workload",
+                    "./prelogs/100GB/cluster/mix/with_predict/train/wiki_cluster_mix.workload",
+                     "./prelogs/100GB/cluster/mix/with_predict/train/maps_cluster_mix.workload",
+                     "./prelogs/100GB/uniform/mix/with_predict/train/storesales_uniform_mix.workload",
+                    "./prelogs/100GB/uniform/mix/with_predict/train/wiki_uniform_mix.workload",
+                     "./prelogs/100GB/uniform/mix/with_predict/train/maps_uniform_mix.workload",
+               ]
+
+    predict_prelog = ["./prelogs/100GB/cluster/mix/with_predict/predict/storesales_cluster_mix.workload",
+                    "./prelogs/100GB/cluster/mix/with_predict/predict/wiki_cluster_mix.workload",
+                     "./prelogs/100GB/cluster/mix/with_predict/predict/maps_cluster_mix.workload",
+                     "./prelogs/100GB/uniform/mix/with_predict/predict/storesales_uniform_mix.workload",
+                    "./prelogs/100GB/uniform/mix/with_predict/predict/wiki_uniform_mix.workload",
+                     "./prelogs/100GB/uniform/mix/with_predict/predict/maps_uniform_mix.workload",
+               ]
 
     longterm_prelogs = ["/prelogs/100GB/longterm/shuffle/storesales_cluster_longterm_mix.workload",
                         "/prelogs/100GB/longterm/shuffle/wiki_cluster_longterm_mix.workload",
                         "/prelogs/100GB/longterm/shuffle/maps_cluster_longterm_mix.workload"
     ]
 
-    train_prelogs = ["./prelogs/100GB/uniform/mix/with_predict/train/storesales_uniform_mix.workload",
-                     "./prelogs/100GB/uniform/with_predict/train/storesales_uniform.workload",
-                     "./prelogs/100GB/uniform/with_predict/train/storesales_uniform_point.workload"
-                      ]
-
-
-    predict_prelog = ["./prelogs/100GB/uniform/mix/with_predict/predict/storesales_uniform_mix.workload",
-                      "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform.workload",
-                      "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform_point.workload"
-               ]
+    # train_prelogs = ["./prelogs/100GB/uniform/mix/with_predict/train/storesales_uniform_mix.workload",
+    #                  "./prelogs/100GB/uniform/with_predict/train/storesales_uniform.workload",
+    #                  "./prelogs/100GB/uniform/with_predict/train/storesales_uniform_point.workload"
+    #                   ]
+    #
+    #
+    # predict_prelog = ["./prelogs/100GB/uniform/mix/with_predict/predict/storesales_uniform_mix.workload",
+    #                   "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform.workload",
+    #                   "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform_point.workload"
+    #            ]
 
     cuckoo_scripts = ["./runstoresales.sh",
                       "./runwiki.sh",
@@ -671,16 +780,27 @@ if __name__=="__main__":
                      ]
 
     errors = [100, 100, 70000, 100, 100, 70000, 100, 100, 70000, 100, 100, 70000]
-    for _ in [0.8, 1, 1.2, 1.5, 2]:
-        for j in [100, 200, 300, 500]:
-            args.partition_change_threshold = _
-            print("Present Config is: threshold: {}, windows length:{}".format(_, j))
-            for i in range(len(train_prelogs)):
-                print("test on prelog {}".format(train_prelogs[i]))
-                args.segment_error = errors[i]
-                # compareCurDataset(directorys[i], columns[i], prelogs[i])
-                # compareCurDataset_with_train(directorys[i], columns[i], train_prelogs[i], predict_prelog[i])
-                longterm_trace(directorys[i], columns[i], longterm_prelogs[i], j)
+
+    for i in range(len(train_prelogs)):
+        print("test on prelog {}".format(train_prelogs[i]))
+        args.segment_error = errors[i]
+        # compareCurDataset(directorys[i], columns[i], prelogs[i])
+        dynamic_threshold_with_train(directorys[i], columns[i], train_prelogs[i], predict_prelog[i])
+
+
+
+
+
+    # for _ in [0.8, 1, 1.2, 1.5, 2]:
+    #     for j in [100, 200, 300, 500]:
+    #         args.partition_change_threshold = _
+    #         print("Present Config is: threshold: {}, windows length:{}".format(_, j))
+    #         for i in range(len(train_prelogs)):
+    #             print("test on prelog {}".format(train_prelogs[i]))
+    #             args.segment_error = errors[i]
+    #             # compareCurDataset(directorys[i], columns[i], prelogs[i])
+    #             # compareCurDataset_with_train(directorys[i], columns[i], train_prelogs[i], predict_prelog[i])
+    #             longterm_trace(directorys[i], columns[i], longterm_prelogs[i], j)
 
 
         # parquets2csvs(directorys[i], cuckoo_datadir[i])
