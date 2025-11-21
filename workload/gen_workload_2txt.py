@@ -567,41 +567,45 @@ if __name__=="__main__":
 
 # *************************************************Cluster********************************************************
 
-    # directory = "/mydata/Maps/"
-    # f = open("./maps_workloadAware.workload", "w+")
-    # print("Start read data {}......".format(directory))
-    # all_data, individual_data, data_size = _obtain_data(directory, "lon")
-    # print("Read data finish !")
-    # generate_query_clustered(f, directory, "lon", all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=20,
-    #                          queries_in_each_cluster=50, percentage=1)
-    # generate_point_query_clustered(f, directory, "lon", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
-    #                          queries_in_each_cluster=50, percentage=1)
-    # f.close()
+    directory = "/mydata/data/Maps/"
+    f = open("./maps_workloadAware.workload", "w+")
+    print("Start read data {}......".format(directory))
+    all_data, individual_data, data_size = _obtain_data(directory, "lon")
+    print("Read data finish !")
+    generate_query_clustered(f, directory, "lon", all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    generate_point_query_clustered(f, directory, "lon", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.close()
 
 
-    # directory = "/mydata/StoreSales/"
-    # f = open("./storesales_workloadAware.workload", "w+")
-    # all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
-    # generate_query_clustered(f, directory, "ss_ticket_number", selectivities=[ 0.00001], randomseed=0, cluster_amount=20,
-    #                          queries_in_each_cluster=50, percentage=1)
-    # f.close()
+    directory = "/mydata/data/StoreSales/"
+    f = open("./storesales_workloadAware.workload", "w+")
+    all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
+    generate_query_clustered(f, directory, "ss_ticket_number", all_data, individual_data, data_size, selectivities=[0.00001],
+                         randomseed=0, cluster_amount=20,
+                         queries_in_each_cluster=50, percentage=1)
+    generate_point_query_clustered(f, directory, "ss_ticket_number", all_data, individual_data, data_size, randomseed=0,
+                               cluster_amount=20,
+                               queries_in_each_cluster=50, percentage=1)
+    f.close()
 
 
-    # directory = "/mydata/Wikipedia/"
-    # f = open("./wiki_workloadAware.workload", "w+")
-    # print("Start read data {}......".format(directory))
-    # all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
-    # print("Read data finish !")
-    # generate_query_clustered(f, directory, "pagecount", all_data, individual_data, data_size, selectivities=[ 0.00001], randomseed=0, cluster_amount=20,
-    #                          queries_in_each_cluster=50, percentage=1)
-    # generate_point_query_clustered(f, directory, "pagecount", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
-    #                          queries_in_each_cluster=50, percentage=1)
-    # f.close()
+    directory = "/mydata/data/Wikipedia/"
+    f = open("./wiki_workloadAware.workload", "w+")
+    print("Start read data {}......".format(directory))
+    all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
+    print("Read data finish !")
+    generate_query_clustered(f, directory, "pagecount", all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    generate_point_query_clustered(f, directory, "pagecount", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
+                             queries_in_each_cluster=50, percentage=1)
+    f.close()
 
 
 # *************************************************Uniform********************************************************
 
-    # directory = "/mydata/Maps/"
+    # directory = "/mydata/data/Maps/"
     # f = open("./maps_uniform.workload", "w+")
     # print("Start read data {}......".format(directory))
     # all_data, individual_data, data_size = _obtain_data(directory, "lon")
@@ -611,7 +615,7 @@ if __name__=="__main__":
     # f.close()
     #
     #
-    # directory = "/mydata/StoreSales/"
+    # directory = "/mydata/data/StoreSales/"
     # f = open("./storesales_uniform.workload", "w+")
     # print("Start read data {}......".format(directory))
     # all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
@@ -621,7 +625,7 @@ if __name__=="__main__":
     # f.close()
     #
     #
-    # directory = "/mydata/Wikipedia/"
+    # directory = "/mydata/data/Wikipedia/"
     # f = open("./wiki_uniform.workload", "w+")
     # print("Start read data {}......".format(directory))
     # all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
@@ -667,7 +671,7 @@ if __name__=="__main__":
 
     # # *************************************************mix********************************************************
 
-    directory = "/mydata/data_100/Maps/"
+    directory = "/mydata/data/Maps/"
     f_train = open("./maps_cluster_mix.workload", "w+")
     f_test = open("./maps_cluster_mix_test.workload", "w+")
     print("Start read data {}......".format(directory))
@@ -678,7 +682,7 @@ if __name__=="__main__":
     f_test.close()
 
 
-    directory = "/mydata/data_100/StoreSales/"
+    directory = "/mydata/data/StoreSales/"
     f_train = open("./storesales_cluster_mix.workload", "w+")
     f_test = open("./storesales_cluster_mix_test.workload", "w+")
     print("Start read data {}......".format(directory))
@@ -689,7 +693,7 @@ if __name__=="__main__":
     f_test.close()
 
 
-    directory = "/mydata/data_100/Wikipedia/"
+    directory = "/mydata/data/Wikipedia/"
     f_train = open("./wiki_cluster_mix.workload", "w+")
     f_test = open("./wiki_cluster_mix_test.workload", "w+")
     print("Start read data {}......".format(directory))
@@ -700,34 +704,34 @@ if __name__=="__main__":
     f_test.close()
 
 # # *************************************************uniform********************************************************
-#     directory = "/mydata/data_100/Maps/"
-#     f_train = open("./maps_uniform_train.workload", "w+")
-#     f_test = open("./maps_uniform_test.workload", "w+")
-#     print("Start read data {}......".format(directory))
-#     all_data, individual_data, data_size = _obtain_data(directory, "lon")
-#     print("Read data finish !")
-#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
-#     f_train.close()
-#     f_test.close()
-#
-#
-#     directory = "/mydata/data_100/StoreSales/"
-#     f_train = open("./storesales_uniform_train.workload", "w+")
-#     f_test = open("./storesales_uniform_test.workload", "w+")
-#     print("Start read data {}......".format(directory))
-#     all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
-#     print("Read data finish !")
-#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
-#     f_train.close()
-#     f_test.close()
-#
-#
-#     directory = "/mydata/data_100/Wikipedia/"
-#     f_train = open("./wiki_uniform_train.workload", "w+")
-#     f_test = open("./wiki_uniform_test.workload", "w+")
-#     print("Start read data {}......".format(directory))
-#     all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
-#     print("Read data finish !")
-#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
-#     f_train.close()
-#     f_test.close()
+    directory = "/mydata/data/Maps/"
+    f_train = open("./maps_uniform_train.workload", "w+")
+    f_test = open("./maps_uniform_test.workload", "w+")
+    print("Start read data {}......".format(directory))
+    all_data, individual_data, data_size = _obtain_data(directory, "lon")
+    print("Read data finish !")
+    gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
+    f_train.close()
+    f_test.close()
+
+
+    directory = "/mydata/data/StoreSales/"
+    f_train = open("./storesales_uniform_train.workload", "w+")
+    f_test = open("./storesales_uniform_test.workload", "w+")
+    print("Start read data {}......".format(directory))
+    all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number")
+    print("Read data finish !")
+    gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
+    f_train.close()
+    f_test.close()
+
+
+    directory = "/mydata/data/Wikipedia/"
+    f_train = open("./wiki_uniform_train.workload", "w+")
+    f_test = open("./wiki_uniform_test.workload", "w+")
+    print("Start read data {}......".format(directory))
+    all_data, individual_data, data_size = _obtain_data(directory, "pagecount")
+    print("Read data finish !")
+    gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])
+    f_train.close()
+    f_test.close()

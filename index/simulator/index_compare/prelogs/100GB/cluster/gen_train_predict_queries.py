@@ -3,6 +3,8 @@ import os
 directory = "./"
 files = os.listdir(directory)
 for file in files:
+    if ".workload" not in file:
+        continue
     file_path = directory + file
     train_path = directory + "with_predict/train/" + file
     predict_path = directory + "with_predict/predict/" + file

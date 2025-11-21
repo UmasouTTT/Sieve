@@ -71,32 +71,34 @@ class RootLakeIndex:
         self.directory = self.directory if self.directory.endswith("/") else self.directory + "/"
         files = os.listdir(self.directory)
         files = [self.directory + _ for _ in files]
-        # with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
-        #
-        #     futures = []
-        #
-        #     for file in files:
-        #         process_func = self.lakeindexs[column][file].workload_aware_update
-        #         future = executor.submit(process_func, prelogfile)
-        #         futures.append(future)
-        #
-        #     for future in concurrent.futures.as_completed(futures):
-        #         try:
-        #             result = future.result()
-        #         except Exception as e:
-        #             self.results.append({
-        #                 'file_path': file,
-        #                 'result': str(e),
-        #                 'status': 'error'
-        #             })
-        #             print(f"处理失败 {file}: {str(e)}")
-        #
-        # return
+        with concurrent.futures.ProcessPoolExecutor(max_workers=10) as executor:
 
-        for file in files:
-            start_time = time.time()
-            self.lakeindexs[column][file].workload_aware_update(prelogfile)
-            self.workload_aware_regenerate_max_time = max(time.time()  - start_time, self.workload_aware_regenerate_max_time)
+            futures = {}
+
+            for file in files:
+                index_obj = self.lakeindexs[column][file]
+                future = executor.submit(index_obj.workload_aware_update, prelogfile)
+                futures[future] = file
+
+            for future in concurrent.futures.as_completed(futures):
+                file = futures[future]
+                try:
+                    updated_index  = future.result()
+                    self.lakeindexs[column][file] = updated_index
+                except Exception as e:
+                    self.results.append({
+                        'file_path': file,
+                        'result': str(e),
+                        'status': 'error'
+                    })
+                    print(f"处理失败 {file}: {str(e)}")
+
+        return
+
+        # for file in files:
+        #     start_time = time.time()
+        #     self.lakeindexs[column][file].workload_aware_update(prelogfile)
+        #     self.workload_aware_regenerate_max_time = max(time.time()  - start_time, self.workload_aware_regenerate_max_time)
 
     def return_segment_analysis(self, column):
         for file in self.lakeindexs[column]:
@@ -779,7 +781,7 @@ class LakeIndex:
         if isinstance(prelogfile, str):
             f = open(prelogfile, "r+", encoding="UTF-8")
             for line in f:
-                if "selectivity" in line:
+                if "selectivity" in line or "Selectivity" in line:
                     continue
                 elif "range" in line or "point" in line:
                     tempv = line.strip().split(":")[1]
@@ -986,11 +988,11 @@ class LakeIndex:
 
         #("present workload inf is : {}".format([workload_inf[_] for _ in workload_inf]))
         if sum(list(workload_inf.values())) == 0:
-            return
+            return self
         left_partition_num = args.partition_num
         segs_by_update_degree, workload_partition = self.assign_partition_num(self.segments, workload_inf, left_partition_num)
         if segs_by_update_degree is None:
-            return
+            return self
 
         increase_segs = []
         reduce_segs = []
@@ -1002,7 +1004,7 @@ class LakeIndex:
 
         if len(reduce_segs) == 0 or len(increase_segs) == 0:
            # print("No need to regenerate segs!")
-            return
+            return self
 
 
         segs_by_update_degree = self._score_for_segs_by_workload(segs_by_update_degree, workload_partition, workload_inf)
@@ -1029,7 +1031,7 @@ class LakeIndex:
 
             if len(reduce_segs) == 0 or len(increase_segs) == 0:
               #  print("No need to regenerate segs!")
-                return
+                return self
 
             # print("Benefits are : {}".format([seg.workload_benefit for seg in segs_by_update_degree]))
             #
@@ -1066,7 +1068,7 @@ class LakeIndex:
                 segs_by_update_degree, workload_partition = self.assign_partition_num(segs_by_update_degree, workload_inf, left_partition_num)
                 if segs_by_update_degree is None:
                #     print("No satisfied blocks !")
-                    return
+                    return self
 
                 increase_segs = []
                 reduce_segs = []
@@ -1078,7 +1080,7 @@ class LakeIndex:
 
                 if len(reduce_segs) == 0 or len(increase_segs) == 0:
                 #    print("No need to regenerate segs!")
-                    return
+                    return self
                 segs_by_update_degree = self._score_for_segs_by_workload(segs_by_update_degree, workload_partition,
                                                                          workload_inf)
 
@@ -1095,6 +1097,7 @@ class LakeIndex:
         #     # regenerate
         #     for seg in segs_by_update_degree:
         #         self.regenerate_target_seg(seg, workload_partition[seg])
+        return self
 
     def segments_regenerate_cost(self, segs, workload_partition):
         cost = 0
