@@ -127,6 +127,9 @@ parser.add_argument('--benefit_improvement', type=float, default=1.2,
 parser.add_argument('--row_group_size', type=int, default=50000,
                     help='number of records in a row group')
 
+parser.add_argument('--qdtree_interval_extension', type=float, default=1.0,
+                    help='right endpoint extension when Qd-tree converts closed intervals to half-open intervals')
+
 parser.add_argument('--partition_change_threshold', type=int, default=1.1,
                     help='threshold for filter segments by changed partition number')
 
