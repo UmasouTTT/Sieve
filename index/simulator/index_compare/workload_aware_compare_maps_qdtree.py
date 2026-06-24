@@ -4,13 +4,24 @@ Qd-tree 使用 train prelog 学习 workload-aware 值域分区，再在 predict 
 上重放查询。该脚本只保留 Qd-tree 构建、查询计时和返回数据行数统计。
 """
 
+import os  # 导入 os，用于按脚本位置计算项目根目录。
 import sys  # 导入 sys，用于把项目根目录加入模块搜索路径。
 import time  # 导入 time，用于统计索引构建和查询耗时。
 
-sys.path.append("../../../")  # 将项目根目录加入 sys.path，方便从 index 包导入模块。
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))  # 基于当前脚本位置定位项目根目录。
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))  # 保存脚本所在目录，用于解析同目录下的 workload 相对路径。
+if PROJECT_ROOT not in sys.path:  # 避免重复插入模块搜索路径。
+    sys.path.insert(0, PROJECT_ROOT)  # 将项目根目录加入 sys.path，方便从任意工作目录运行脚本。
 
 from param import args  # 导入全局实验参数，主要使用 args.row_group_size 和 args.qdtree_interval_extension。
 from index.qdTreeIndex import RootQdTreeIndex  # 导入 Qd-tree 适配器，用于构建和查询索引。
+
+
+def _resolve_prelog_path(prelog):  # 将 workload 路径解析为绝对路径。
+    """把相对 workload 路径解析到当前脚本所在目录下。"""
+    if os.path.isabs(prelog):  # 绝对路径无需转换。
+        return prelog  # 直接返回绝对路径。
+    return os.path.abspath(os.path.join(SCRIPT_DIR, prelog))  # 相对路径按 index_compare 脚本目录解析。
 
 
 def _parse_search_range(line):  # 从 workload 单行解析查询闭区间。
@@ -99,9 +110,11 @@ def evaluate_performance_by_selectivity(qdtree, prelog, column, datasetdir):  # 
     return _replay_workload(qdtree, prelog, column, datasetdir=datasetdir, emit_segments=True)  # 打开分段输出并返回整体平均值。
 
 
-def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelog):  # 用 train/predict 拆分方式评测 Qd-tree。
+def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelog, max_files=1, file_offset=0):  # 用 train/predict 拆分方式评测 Qd-tree。
     """用 train workload 构建 Qd-tree，用 predict workload 评测。"""
-    qdtree = RootQdTreeIndex(datasetdir, [column], train_prelog, args.row_group_size, args.qdtree_interval_extension)  # 用训练 workload 创建 Qd-tree 适配器，半开右端点扩展量由外部参数控制。
+    train_prelog = _resolve_prelog_path(train_prelog)  # 将训练 workload 转成绝对路径，避免受运行目录影响。
+    predict_prelog = _resolve_prelog_path(predict_prelog)  # 将预测 workload 转成绝对路径，避免受运行目录影响。
+    qdtree = RootQdTreeIndex(datasetdir, [column], train_prelog, args.row_group_size, args.qdtree_interval_extension, max_files=max_files, file_offset=file_offset)  # 用训练 workload 创建 Qd-tree 适配器，支持只读取部分文件。
     curtime = time.time()  # 记录索引构建开始时间。
     qdtree.generateIndexes()  # 构建 Qd-tree 叶子和叶子到数据行的映射。
     print("qdtree initialization time is {} s".format(time.time() - curtime))  # 输出 Qd-tree 构建耗时。
@@ -113,9 +126,10 @@ def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelo
     return qdtree  # 返回已构建的 Qd-tree，便于交互式复用或调试。
 
 
-def compareCurDataset(datasetdir, column, prelogfile):  # 用同一份 prelog 构建并评测 Qd-tree。
+def compareCurDataset(datasetdir, column, prelogfile, max_files=1, file_offset=0):  # 用同一份 prelog 构建并评测 Qd-tree。
     """用同一份 prelog 构建并评测 Qd-tree。"""
-    qdtree = RootQdTreeIndex(datasetdir, [column], prelogfile, args.row_group_size, args.qdtree_interval_extension)  # 用当前 workload 创建 Qd-tree 适配器，半开右端点扩展量由外部参数控制。
+    prelogfile = _resolve_prelog_path(prelogfile)  # 将 workload 转成绝对路径，避免受运行目录影响。
+    qdtree = RootQdTreeIndex(datasetdir, [column], prelogfile, args.row_group_size, args.qdtree_interval_extension, max_files=max_files, file_offset=file_offset)  # 用当前 workload 创建 Qd-tree 适配器，支持只读取部分文件。
     curtime = time.time()  # 记录索引构建开始时间。
     qdtree.generateIndexes()  # 构建 Qd-tree 索引。
     print("qdtree initialization time is {} s".format(time.time() - curtime))  # 输出 Qd-tree 构建耗时。
@@ -126,27 +140,29 @@ def compareCurDataset(datasetdir, column, prelogfile):  # 用同一份 prelog �
 
 
 if __name__ == "__main__":  # 脚本直接运行时执行 Maps / lon 默认实验。
-    directory = "/mydata/data_100/Maps/"  # 指定 Maps 数据集目录。
+    directory = "/mydata/bigdata/data/Maps/"  # 指定 Maps 数据集目录。
     column = "lon"  # 指定 Maps 实验使用的经度列。
+    max_files = 10  # 默认只读取前 1 个 parquet 文件，便于先在最小样本上跑通实验。
+    file_offset = 0  # 默认从第 0 个文件开始读取；可改成更大的值切换到另一段文件。
 
     train_prelogs = [  # 定义用于训练 Qd-tree 分区的 workload 列表。
-        "./prelogs/100GB/uniform/with_predict/train/maps_uniform_range.workload",  # uniform range 训练 workload。
-        "./prelogs/100GB/uniform/with_predict/train/maps_uniform_point.workload",  # uniform point 训练 workload。
-        "./prelogs/100GB/cluster/with_predict/train/maps_workloadAware.workload",  # cluster range 训练 workload。
-        "./prelogs/100GB/cluster/with_predict/train/maps_workloadAware_point.workload",  # cluster point 训练 workload。
-        "./prelogs/100GB/cluster/mix/with_predict/train/maps_cluster_mix.workload",  # cluster mix 训练 workload。
-        "./prelogs/100GB/uniform/mix/with_predict/train/maps_uniform_mix.workload",  # uniform mix 训练 workload。
+        "./prelogs/my/uniform/train/maps_uniform_range_train.workload",  # uniform range 训练 workload。
+        "./prelogs/my/uniform/train/maps_uniform_point_train.workload",  # uniform point 训练 workload。
+        "./prelogs/my/cluster/train/maps_workloadAware_range_train.workload",  # cluster range 训练 workload。
+        "./prelogs/my/cluster/train/maps_workloadAware_point_train.workload",  # cluster point 训练 workload。
+        "./prelogs/my/mix/train/maps_cluster_mix_train.workload",  # cluster mix 训练 workload。
+        "./prelogs/my/mix/train/maps_uniform_mix_train.workload",  # uniform mix 训练 workload。
     ]  # 训练 workload 列表结束。
 
     predict_prelogs = [  # 定义与训练 workload 一一对应的预测 workload 列表。
-        "./prelogs/100GB/uniform/with_predict/predict/maps_uniform_range.workload",  # uniform range 预测 workload。
-        "./prelogs/100GB/uniform/with_predict/predict/maps_uniform_point.workload",  # uniform point 预测 workload。
-        "./prelogs/100GB/cluster/with_predict/predict/maps_workloadAware.workload",  # cluster range 预测 workload。
-        "./prelogs/100GB/cluster/with_predict/predict/maps_workloadAware_point.workload",  # cluster point 预测 workload。
-        "./prelogs/100GB/cluster/mix/with_predict/predict/maps_cluster_mix.workload",  # cluster mix 预测 workload。
-        "./prelogs/100GB/uniform/mix/with_predict/predict/maps_uniform_mix.workload",  # uniform mix 预测 workload。
+        "./prelogs/my/uniform/test/maps_uniform_range_test.workload",  # uniform range 预测 workload。
+        "./prelogs/my/uniform/test/maps_uniform_point_test.workload",  # uniform point 预测 workload。
+        "./prelogs/my/cluster/test/maps_workloadAware_range_test.workload",  # cluster range 预测 workload。
+        "./prelogs/my/cluster/test/maps_workloadAware_point_test.workload",  # cluster point 预测 workload。
+        "./prelogs/my/mix/test/maps_cluster_mix_test.workload",  # cluster mix 预测 workload。
+        "./prelogs/my/mix/test/maps_uniform_mix_test.workload",  # uniform mix 预测 workload。
     ]  # 预测 workload 列表结束。
 
     for train_prelog, predict_prelog in zip(train_prelogs, predict_prelogs):  # 逐组运行 train/predict 实验。
         print("test on prelog {}".format(train_prelog))  # 输出当前正在评测的训练 workload。
-        compareCurDataset_with_train(directory, column, train_prelog, predict_prelog)  # 构建并评测当前 workload 对应的 Qd-tree。
+        compareCurDataset_with_train(directory, column, train_prelog, predict_prelog, max_files=max_files, file_offset=file_offset)  # 构建并评测当前 workload 对应的 Qd-tree。

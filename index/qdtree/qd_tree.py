@@ -72,23 +72,28 @@ def _node_to_list(kdnode: KDNode) -> KDNode:  # 将节点转换为普通 Python 
     return [np.asarray(kdnode[0], dtype=float).tolist(), int(kdnode[1]), records]  # domain 转 list，size 转 int，records 转普通 list。
 
 
+def _box_to_border_array(box: np.ndarray) -> Tuple[float, ...]:  # 将已校验 ndarray box 转为 rtree border。
+    """把已校验的 NumPy box 转成 rtree 需要的非交错边界格式。"""
+    if box.shape[0] == 1:  # libspatialindex 不接受一维 R-tree，因此仅在 R-tree 层临时升到二维。
+        return (float(box[0, 0]), 0.0, float(box[0, 1]), 1.0)  # 第二维固定为 [0, 1]，不改变一维重叠语义。
+    return tuple(box[:, 0].tolist() + box[:, 1].tolist())  # 拼成 low0, low1, ..., high0, high1, ...。
+
+
 def box_to_border(box: Box) -> Tuple[float, ...]:  # 将 box 转为 rtree 接收的 border 格式。
     """把 [[low, high], ...] 转成 rtree 需要的非交错边界格式。"""
-    arr = _as_box(box)  # 校验并转换输入 box。
-    return tuple(arr[:, 0].tolist() + arr[:, 1].tolist())  # 拼成 low0, low1, ..., high0, high1, ...。
+    return _box_to_border_array(_as_box(box))  # 校验输入后拼成 low0, low1, ..., high0, high1, ...。
 
 
-def iter_rtree_records(boxes: Sequence[Box]) -> Iterator[Tuple[int, Tuple[float, ...], object]]:  # 生成 R-tree 批量导入记录。
+def iter_rtree_records(boxes: Sequence[np.ndarray]) -> Iterator[Tuple[int, Tuple[float, ...], object]]:  # 生成 R-tree 批量导入记录。
     """按 rtree.index.Index 接收的记录格式逐条产出 box。"""
     for box_id, box in enumerate(boxes):  # 为每个 box 分配稳定的整数 id。
-        yield box_id, box_to_border(box), None  # 产出 rtree 所需的 (id, border, obj) 三元组。
+        yield box_id, _box_to_border_array(box), None  # 产出 rtree 所需的 (id, border, obj) 三元组。
 
 
-def build_rtree(boxes: Sequence[Box]) -> index.Index:  # 为查询 box 构建 R-tree。
+def build_rtree(boxes: Sequence[np.ndarray]) -> index.Index:  # 为查询 box 构建 R-tree。
     """为 workload 查询 box 构建 R-tree，用于快速统计重叠查询数。"""
-    boxes = [_as_box(box) for box in boxes]  # 统一校验并转换所有 box。
     prop = index.Property()  # 创建 R-tree 配置对象。
-    prop.dimension = boxes[0].shape[0]  # 设置索引维度，必须与 box 维度一致。
+    prop.dimension = max(2, boxes[0].shape[0])  # libspatialindex 要求维度大于 1，一维查询在边界转换层临时升到二维。
     prop.leaf_capacity = 100  # 设置叶节点容量，沿用实验中的默认配置。
     prop.index_capacity = 100  # 设置内部节点容量，保持与叶节点容量一致。
     prop.fill_factor = 0.5  # 设置填充因子，避免 R-tree 构建参数缺失。
@@ -96,7 +101,7 @@ def build_rtree(boxes: Sequence[Box]) -> index.Index:  # 为查询 box 构建 R-
     return index.Index(iter_rtree_records(boxes), properties=prop)  # 批量导入查询 box 并返回 R-tree。
 
 
-def generate_candidate_cut_pos(queryset: Sequence[Box]) -> List[CandidateCut]:  # 生成 Qd-tree 候选切分点。
+def generate_candidate_cut_pos(queryset: Sequence[np.ndarray]) -> List[CandidateCut]:  # 生成 Qd-tree 候选切分点。
     """把 workload 查询边界都作为候选切分位置。
 
     Qd-tree 是 workload-aware 的：它只考虑可能改变“多少查询会重叠某个叶子”
@@ -104,7 +109,7 @@ def generate_candidate_cut_pos(queryset: Sequence[Box]) -> List[CandidateCut]:  
     """
     candidates: List[CandidateCut] = []  # 初始化候选切分点列表。
     seen = set()  # 记录已经加入的候选点，避免重复评估。
-    for query in _as_queryset(queryset):  # 遍历校验后的每个查询 box。
+    for query in queryset:  # 遍历校验后的每个查询 box。
         for dim in range(query.shape[0]):  # 遍历查询的每一维。
             for value in (query[dim, 0], query[dim, 1]):  # 查询下界和上界都可能成为切分点。
                 candidate = (dim, float(value))  # 组装候选切分点。
@@ -114,9 +119,9 @@ def generate_candidate_cut_pos(queryset: Sequence[Box]) -> List[CandidateCut]:  
     return candidates  # 返回去重后的候选切分点。
 
 
-def split_domain(domain: Box, split_dim: int, split_value: float) -> Tuple[np.ndarray, np.ndarray]:  # 切分节点值域。
+def split_domain(domain: np.ndarray, split_dim: int, split_value: float) -> Tuple[np.ndarray, np.ndarray]:  # 切分节点值域。
     """把一个节点 domain 切成左右两个半开子 domain。"""
-    left = np.copy(_as_box(domain, "domain"))  # 复制当前 domain 作为左子节点值域。
+    left = np.copy(domain)  # 复制当前 domain 作为左子节点值域。
     right = np.copy(left)  # 再复制一份作为右子节点值域。
     left[split_dim, 1] = split_value  # 左子节点在切分维度上的右边界变为切分值。
     right[split_dim, 0] = split_value  # 右子节点在切分维度上的左边界变为切分值。
@@ -129,31 +134,27 @@ def split_dataset(dataset: np.ndarray, split_dim: int, split_value: float) -> Tu
     return dataset[left_mask], dataset[~left_mask]  # 返回左右子节点对应的数据集。
 
 
-def skip_for_node(query_count: int, kdnode: KDNode, query_index: index.Index) -> int:  # 计算某个节点的跳过收益。
-    """计算某个候选子节点带来的 skipped-record 收益。
-
-    如果一个查询不与该节点重叠，那么该节点中的全部记录都可以被这个查询跳过。
-    对所有 workload 查询累加这个值，就是贪心选择切分点时使用的目标函数。
-    """
-    overlapped_query_count = len(list(query_index.intersection(box_to_border(kdnode[0]))))  # 统计有多少查询与该节点相交。
-    return (query_count - overlapped_query_count) * int(kdnode[1])  # 未相交查询数乘节点记录数，即 skipped-record 收益。
+def skip_for_node(query_count: int, node_domain: np.ndarray, node_size: int, query_index: index.Index) -> int:  # 计算某个节点的跳过收益。
+    """计算某个候选子节点带来的 skipped-record 收益。"""
+    overlapped_query_count = len(list(query_index.intersection(_box_to_border_array(node_domain))))  # 统计有多少查询与该节点相交。
+    return (query_count - overlapped_query_count) * node_size  # 未相交查询数乘节点记录数，即 skipped-record 收益。
 
 
 def try_split(kdnode: KDNode, candidate_cut: CandidateCut, node_dataset: np.ndarray, query_count: int, query_index: index.Index, min_block_size: int) -> Tuple[bool, int]:  # 评估一个候选切分。
     """返回候选切分是否合法，以及该切分带来的总跳过收益。"""
     split_dim, split_value = candidate_cut  # 拆出候选切分维度和切分值。
-    node_domain = _as_box(kdnode[0], "node_domain")  # 校验并转换当前节点 domain。
+    node_domain = kdnode[0]  # 当前节点 domain 已在内部保持为 NumPy 数组。
     if not (node_domain[split_dim, 0] < split_value < node_domain[split_dim, 1]):  # 切分点必须严格位于当前节点内部。
         return False, 0  # 不在节点内部的切分无效。
 
     left_data, right_data = split_dataset(node_dataset, split_dim, split_value)  # 按候选切分点划分节点内记录。
-    if len(left_data) < min_block_size or len(right_data) < min_block_size:  # 左右子节点都必须满足最小记录数预算。
+    left_size = len(left_data)  # 记录左子节点大小，后续收益计算复用。
+    right_size = len(right_data)  # 记录右子节点大小，后续收益计算复用。
+    if left_size < min_block_size or right_size < min_block_size:  # 左右子节点都必须满足最小记录数预算。
         return False, 0  # 任一子节点过小则切分无效。
 
     left_domain, right_domain = split_domain(node_domain, split_dim, split_value)  # 生成左右子节点的值域。
-    left_node = [left_domain, len(left_data)]  # 组装左子节点临时描述。
-    right_node = [right_domain, len(right_data)]  # 组装右子节点临时描述。
-    return True, skip_for_node(query_count, left_node, query_index) + skip_for_node(query_count, right_node, query_index)  # 返回合法标记和左右子节点总收益。
+    return True, skip_for_node(query_count, left_domain, left_size, query_index) + skip_for_node(query_count, right_domain, right_size, query_index)  # 返回合法标记和左右子节点总收益。
 
 
 def apply_split(node_index: int, kdnodes: List[KDNode], datasets: dict[int, np.ndarray], split_dim: int, split_value: float) -> None:  # 把选中的切分应用到叶子列表。
@@ -186,8 +187,13 @@ def Qd_tree_greedy(dataset: Sequence[Sequence[float]], queryset: Sequence[Box], 
     kdnodes: List[KDNode] = [[np.copy(domain_box), len(data), data]]  # 初始化叶子列表，起点是覆盖全域并携带全部数据的根叶子。
     datasets: dict[int, np.ndarray] = {0: data}  # 保存每个叶子对应的记录集合。
 
+    iteration = 0  # 记录贪心切分进行到第几轮。
+    total_splits = 0  # 记录累计执行了多少次切分。
     changed = True  # 初始化循环标记，表示上一轮是否发生了切分。
     while changed:  # 只要上一轮有切分，就继续尝试进一步优化。
+        iteration += 1  # 进入新一轮贪心切分。
+        round_split_count = 0  # 记录本轮实际发生的切分次数。
+        print("Qd-tree greedy iteration {}, current leaf count {}".format(iteration, len(kdnodes)), flush=True)  # 输出当前轮次和叶子数。
         changed = False  # 每轮开始时先假设不会继续切分。
 
         for node_id in range(len(kdnodes)):  # 遍历当前所有叶子节点。
@@ -207,6 +213,11 @@ def Qd_tree_greedy(dataset: Sequence[Sequence[float]], queryset: Sequence[Box], 
                 continue  # 保持该叶子不变。
 
             apply_split(node_id, kdnodes, datasets, best_cut[0], best_cut[1])  # 应用最佳切分，更新叶子和数据集。
+            round_split_count += 1  # 记录本轮新增了一次切分。
+            total_splits += 1  # 累计总切分次数。
             changed = True  # 标记本轮发生过切分，外层循环还需要继续。
 
+        print("Qd-tree greedy iteration {} done, split count {}, leaf count {}, improved {}".format(iteration, round_split_count, len(kdnodes), changed), flush=True)  # 输出本轮是否还有改进以及当前叶子数。
+
+    print("Qd-tree greedy finished after {} iterations, total splits {}, final leaf count {}".format(iteration, total_splits, len(kdnodes)), flush=True)  # 输出贪心切分整体结束信息。
     return kdnodes if return_numpy_domains else [_node_to_list(node) for node in kdnodes]  # 根据调用方需求返回 NumPy domain 或普通 list。

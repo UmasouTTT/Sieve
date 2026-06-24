@@ -18,7 +18,6 @@ Qd-tree 实现只在真正构建索引时才懒加载，这样 workload 解析�
 from __future__ import annotations  # 启用延迟解析类型注解，避免运行时导入 NumPy 类型。
 
 from bisect import bisect_right  # 导入二分工具，用于按叶子边界快速定位。
-import datetime  # 导入日期工具，用于把日期字符串转成整数天数。
 import os  # 导入路径和目录工具，用于枚举 Parquet 文件。
 from typing import Dict, Iterable, List, Sequence, Tuple  # 导入类型注解，描述索引内部结构。
 
@@ -38,38 +37,6 @@ def _parse_int_token(value: str) -> int:  # 解析 workload 中的整数 token�
         return int(value)  # 如果 token 已经是整数字符串，直接返回整数。
     except ValueError:  # 如果不是标准整数字符串，则尝试浮点形式。
         return int(float(value))  # 兼容 "1.0" 这类 workload 中可能出现的写法。
-
-
-def _is_number(value: str) -> bool:  # 判断字符串是否能被当作数字处理。
-    """判断 value 是否能按原 index.util.getRecord 的语义转成数字。"""
-    try:  # 先尝试 Python 的浮点解析。
-        float(value)  # 如果能转成 float，就认为它是数字。
-        return True  # 成功解析后立即返回 True。
-    except ValueError:  # float 解析失败时继续尝试 Unicode 数字。
-        pass  # 保留原项目对 Unicode 数字的兼容逻辑。
-
-    try:  # 再尝试 Unicode 数字解析。
-        import unicodedata  # 懒加载 unicodedata，只有需要时才导入。
-
-        unicodedata.numeric(value)  # 如果能解析为 Unicode 数字，就认为它是数字。
-        return True  # Unicode 数字解析成功后返回 True。
-    except (TypeError, ValueError):  # 类型不合或无法解析时认为不是数字。
-        return False  # 两条路径都失败，返回 False。
-
-
-def _get_record(record) -> int:  # 把 Parquet 单元格值转换成 Qd-tree 使用的整数键。
-    """在不导入 param.py 的情况下复刻 index.util.getRecord 的转换逻辑。
-
-    原项目中部分 Sieve 模块在 import 时会导入 param.py，而 param.py 会立即
-    调用 argparse.parse_args()。这里把转换逻辑局部实现，可以避免单测或独立
-    导入 Qd-tree 适配器时误消费命令行参数。
-    """
-    record = str(record)  # 统一转成字符串，兼容 PyArrow 标量和普通 Python 值。
-    if _is_number(record):  # 数字型字段直接按整数键处理。
-        return int(record)  # 返回数字字段对应的整数值。
-    cur_date = datetime.date(int(record.split("-")[0]), int(record.split("-")[1]), int(record.split("-")[2]))  # 把日期字符串拆成年月日并构造日期。
-    start_date = datetime.date(1970, 1, 1)  # 定义日期转整数时使用的 Unix epoch 起点。
-    return (cur_date - start_date).days  # 返回日期距离 1970-01-01 的天数。
 
 
 def parse_workload_queries(workload_file: str) -> List[RangeQuery]:  # 从 workload 文件中提取查询区间。
@@ -111,13 +78,19 @@ class RootQdTreeIndex(Index):  # 定义兼容项目 Index 接口的 Qd-tree 根�
     Qd-tree 内部半开区间，records 是该叶子中重分区后的具体数据记录集合。
     """
 
-    def __init__(self, directory, columns, workload_file, min_block_size=None, interval_extension=1.0):  # 初始化 Qd-tree 适配器。
+    def __init__(self, directory, columns, workload_file, min_block_size=None, interval_extension=1.0, max_files=None, file_offset=0):  # 初始化 Qd-tree 适配器。
         super(RootQdTreeIndex, self).__init__(directory, columns)  # 调用基类初始化，保存目录和列信息。
         self.directory = directory  # 保存 Parquet 数据目录。
         self.columns = columns  # 保存需要构建 Qd-tree 的列名列表。
         self.workload_file = workload_file  # 保存用于训练 Qd-tree 分区的 workload 文件路径。
         self.min_block_size = min_block_size  # 保存叶子最小记录数预算，None 时使用默认策略。
         self.interval_extension = float(interval_extension)  # 保存闭区间转半开区间时追加到右端点的外部可配置扩展量。
+        self.max_files = None if max_files is None else int(max_files)  # 保存最多读取的文件数，None 表示读取全部文件。
+        self.file_offset = int(file_offset)  # 保存文件起始偏移，用于跳过前若干个文件。
+        if self.file_offset < 0:  # 文件偏移不能为负。
+            raise ValueError("file_offset must be non-negative")  # 非法偏移直接报错。
+        if self.max_files is not None and self.max_files <= 0:  # 文件数限制若存在则必须为正。
+            raise ValueError("max_files must be positive when provided")  # 非正文件数没有意义，直接报错。
         if self.interval_extension <= 0:  # 闭区间转半开区间需要正扩展量。
             raise ValueError("interval_extension must be positive")  # 非正扩展量会破坏半开区间语义，直接报错。
         self.indexs: Dict[str, List[Leaf]] = {column: [] for column in columns}  # 为每列准备叶子列表。
@@ -128,6 +101,9 @@ class RootQdTreeIndex(Index):  # 定义兼容项目 Index 接口的 Qd-tree 根�
     def _list_files(self) -> List[str]:  # 枚举数据目录中的 Parquet 文件路径。
         """按确定顺序返回 Parquet 文件路径，同时保留原脚本的路径拼接风格。"""
         files = sorted(os.listdir(self.directory))  # 目录文件名排序，保证构建结果稳定。
+        files = files[self.file_offset:]  # 根据起始偏移跳过前若干个文件。
+        if self.max_files is not None:  # 如果调用方限制了文件数。
+            files = files[: self.max_files]  # 只保留前 max_files 个文件，便于小样本实验。
         if self.directory.endswith("/") or self.directory.endswith("\\"):  # 判断目录字符串是否已有路径分隔符。
             return [self.directory + file for file in files]  # 目录已带分隔符时沿用原脚本拼接方式。
         return [os.path.join(self.directory, file) for file in files]  # 目录未带分隔符时用 os.path.join 拼接。
@@ -143,15 +119,17 @@ class RootQdTreeIndex(Index):  # 定义兼容项目 Index 接口的 Qd-tree 根�
         import pyarrow.parquet as pp  # 懒加载 PyArrow，用于读取 Parquet row group。
 
         values: List[int] = []  # 保存所有非空记录值，作为 Qd-tree 构建数据集。
-        for file in self._list_files():  # 逐个处理数据目录中的 Parquet 文件。
+        files = self._list_files()  # 获取当前实验实际会读取的 Parquet 文件列表。
+        print("Qd-tree read column {}, file count {}, max_files {}, file_offset {}".format(column, len(files), self.max_files, self.file_offset), flush=True)  # 输出当前读取范围。
+        for file_index, file in enumerate(files, 1):  # 逐个处理数据目录中的 Parquet 文件。
             table = pp.ParquetFile(file)  # 打开当前 Parquet 文件。
+            before_file_records = len(values)  # 记录读取当前文件前的累计记录数。
+            print("Qd-tree reading file {}/{}: {}, row groups {}".format(file_index, len(files), file, table.num_row_groups), flush=True)  # 输出当前文件读取进度。
             for row_group_index in range(table.num_row_groups):  # 逐个读取 row group 以避免一次性加载全文件。
-                row_group_contents = table.read_row_group(row_group_index, columns=[column])  # 只读取目标列，减少 IO 和内存。
-                for record in row_group_contents.column(column):  # 遍历当前 row group 的目标列值。
-                    if str(record) == "None":  # 跳过空值记录。
-                        continue  # 空值不进入 Qd-tree 数据集。
-                    value = _get_record(record)  # 将原始记录值转换为整数键。
-                    values.append(value)  # 把该值加入 Qd-tree 训练数据。
+                row_group_array = table.read_row_group(row_group_index, columns=[column]).column(column)  # 只读取目标列，直接拿到列数组。
+                py_values = row_group_array.to_numpy()  # 批量转成 NumPy 数组，兼容旧版 PyArrow 的无参数接口。
+                values.extend(int(value) for value in py_values if value is not None)  # 过滤空值并批量追加整数值。
+            print("Qd-tree finished file {}/{}, added records {}, total records {}".format(file_index, len(files), len(values) - before_file_records, len(values)), flush=True)  # 输出当前文件完成后的累计记录数。
         if not values:  # 如果整列没有可索引的非空值。
             return np.empty((0, 1), dtype=float)  # 返回空二维数组。
         return np.asarray(values, dtype=float).reshape(-1, 1)  # 返回 Qd-tree 所需的二维数据集。
@@ -191,19 +169,25 @@ class RootQdTreeIndex(Index):  # 定义兼容项目 Index 接口的 Qd-tree 根�
 
         dataset = self._read_column_values(column)  # 读取目标列数据，作为 Qd-tree 重分区输入。
         self.column_record_counts[column] = len(dataset)  # 记录该列可被 Qd-tree 分区的总数据量，后续用平均访问行数除以它得到访问比例。
+        print("Qd-tree column {} loaded records {}".format(column, len(dataset)), flush=True)  # 输出当前列读取完成后的记录数。
         if len(dataset) == 0:  # 如果该列没有可用记录。
             self.indexs[column] = []  # 当前列索引置为空。
             self.leaf_highs[column] = []  # 当前列叶子右边界置为空。
+            print("Qd-tree column {} has no records, skip build".format(column), flush=True)  # 输出空列跳过构建的信息。
             return  # 空列无需继续构建。
 
         min_value = float(dataset[:, 0].min())  # 计算 Qd-tree 全局 domain 的左边界。
         max_value = float(dataset[:, 0].max()) + self.interval_extension  # 计算半开 domain 的右边界，最大值按外部扩展量右扩。
         domains = [[min_value, max_value]]  # 组装一维 Qd-tree domain。
+        print("Qd-tree column {} domain [{}, {}), workload queries {}".format(column, min_value, max_value, len(workload_queries)), flush=True)  # 输出当前列值域和 workload 数量。
         if workload_queries:  # 如果 workload 中存在查询。
             queryset = self._to_qdtree_queries(workload_queries)  # 把闭区间 workload 转成半开查询 box。
             min_block_size = self._resolve_min_block_size(len(dataset))  # 计算当前数据规模下有效的叶子大小预算。
+            print("Qd-tree building column {}, min_block_size {}".format(column, min_block_size), flush=True)  # 输出 Qd-tree 构建参数。
             kdnodes = Qd_tree_greedy(dataset, queryset, domains, min_block_size)  # 调用 Qd-tree 贪心算法生成携带具体数据的叶子。
+            print("Qd-tree greedy build finished for column {}, raw leaf count {}".format(column, len(kdnodes)), flush=True)  # 输出贪心构建完成后的原始叶子数。
         else:  # 如果 workload 没有查询。
+            print("Qd-tree column {} has no workload queries, build single leaf".format(column), flush=True)  # 输出无 workload 时的退化构建路径。
             kdnodes = [[domains, len(dataset), dataset.tolist()]]  # 退化为一个覆盖完整 domain 且携带全部数据的叶子。
 
         leaves = []  # 初始化适配后的叶子列表。
@@ -213,12 +197,15 @@ class RootQdTreeIndex(Index):  # 定义兼容项目 Index 接口的 Qd-tree 根�
         self.indexs[column] = leaves  # 保存当前列的 Qd-tree 叶子列表。
         self.leaf_highs[column] = [leaf[1] for leaf in leaves]  # 保存当前列叶子右边界，供查询二分使用。
         self.indexsize += len(leaves) * 16 + sum(len(leaf[2]) * 8 for leaf in leaves)  # 粗略估算索引空间开销。
+        print("Qd-tree column {} finalized leaf count {}, estimated size {}B".format(column, len(leaves), self.indexsize), flush=True)  # 输出当前列叶子数和累计索引大小。
 
     def generateIndexes(self):  # 构建所有目标列的 Qd-tree 索引。
+        print("Qd-tree generateIndexes start, workload file {}, columns {}".format(self.workload_file, self.columns), flush=True)  # 输出索引构建开始信息。
         workload_queries = parse_workload_queries(self.workload_file)  # 解析 workload 查询，供所有列复用。
+        print("Qd-tree parsed workload queries {}".format(len(workload_queries)), flush=True)  # 输出解析出的 workload 查询数。
         for column in self.columns:  # 遍历需要构建索引的列。
             self._build_column(column, workload_queries)  # 为当前列构建 Qd-tree 叶子和记录集合。
-        print("Qd-tree size is {}B".format(self.indexsize))  # 输出估算的 Qd-tree 索引空间。
+        print("Qd-tree size is {}B".format(self.indexsize), flush=True)  # 输出估算的 Qd-tree 索引空间。
 
     def range_search(self, data_range, column):  # 查询与闭区间相交的 Qd-tree 叶子。
         """返回所有与闭区间查询相交的 Qd-tree 叶子中的全部数据记录。"""
