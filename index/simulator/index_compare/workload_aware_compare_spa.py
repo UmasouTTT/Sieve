@@ -1,0 +1,242 @@
+"""SPA-only workload-aware compare helpers.
+
+三个数据集的 SPA compare 脚本共享这里的通用逻辑。
+"""
+
+import os  # 导入 os，用于解析项目根目录和 workload 相对路径。
+import sys  # 导入 sys，用于把项目根目录加入模块搜索路径。
+import time  # 导入 time，用于统计初始化、warmup 和查询耗时。
+
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))  # 定位 Sieve_Space_Allocation 项目根目录。
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))  # 保存当前 index_compare 脚本目录。
+if PROJECT_ROOT not in sys.path:  # 避免重复插入项目根目录。
+    sys.path.insert(0, PROJECT_ROOT)  # 将项目根目录放到 sys.path 最前。
+
+from param import args  # 导入全局实验参数，包括 SPA 的 fd/fr 和资源限制参数。
+from index.spaIndex import RootSPAIndex  # 导入 SPA 的项目 Index 适配器。
+from index.spaceAllocator.spa_cost_calibration import SPACalibratedCosts, calibrate_spa_costs  # 导入 SPA 成本自动标定逻辑。
+
+SPA_COST_CACHE = {}  # 缓存同一数据集和列的标定结果，避免每个 workload 都重复采样。
+CALIBRATION_RANDOM_SEED = 0  # 固定标定随机种子，保证实验可复现。
+CALIBRATION_MIN_BLOCKS = 4  # 标定时至少随机采样 4 个 row group。
+CALIBRATION_MAX_BLOCKS = 16  # 标定时至多随机采样 16 个 row group。
+
+
+def resolve_prelog_path(prelog):  # 把 workload 路径解析成绝对路径。
+    """把相对 workload 路径解析到当前 index_compare 脚本目录下。"""
+    if os.path.isabs(prelog):  # 如果调用方已经传入绝对路径。
+        return prelog  # 直接返回原路径。
+    return os.path.abspath(os.path.join(SCRIPT_DIR, prelog))  # 相对路径按 index_compare 目录解析。
+
+
+def optional_limit(value):  # 将命令行资源限制值转换为 None 或非负整数。
+    """负数表示不限制。"""
+    return None if value is None or int(value) < 0 else int(value)  # 负数转 None，非负数转 int。
+
+
+def parse_search_range(line):  # 从 workload 单行解析闭区间查询。
+    """解析 range/point workload 行。"""
+    stripped = line.strip()  # 去掉首尾空白。
+    if stripped.startswith("range"):  # 当前行是范围查询。
+        values = stripped.split(":", 1)[1].split(",")  # 取冒号后的两个端点。
+        return [int(float(values[0])), int(float(values[1]))]  # 兼容整数和浮点字符串端点。
+    if stripped.startswith("point"):  # 当前行是点查询。
+        value = int(float(stripped.split(":", 1)[1].split(",")[0]))  # 解析点值。
+        return [value, value]  # 点查询转成闭区间。
+    return None  # 非查询行返回 None。
+
+
+def selectivity_label(line):  # 从 selectivity 分段行提取标签。
+    """提取 selectivity 分段标签。"""
+    parts = line.strip().split()  # 按空白切分分段行。
+    if len(parts) >= 3:  # 标准格式通常包含 selectivity、数值、start 三段。
+        return parts[-2]  # 倒数第二段就是 selectivity 数值或 point。
+    if parts:  # 如果不是标准格式但有 token。
+        return parts[-1]  # 使用最后一段作为标签。
+    return "unknown"  # 异常空行统一标记为 unknown。
+
+
+def print_segment(datasetdir, column, label, query_count, block_count, search_time):  # 输出单个 selectivity 分段指标。
+    """输出某个 selectivity 分段中 SPA 的平均访问 row group 和查询时间。"""
+    if query_count == 0:  # 如果当前分段没有查询。
+        return  # 不输出，避免除零。
+    query_label = "{} rangesearch".format(label) if label else "all queries"  # 组织显示标签。
+    print(  # 输出该分段平均指标。
+        "for dataset {}, column {}, {}, spa avg blks is {}, search time is {}".format(
+            datasetdir, column, query_label, block_count / query_count, search_time / query_count
+        )
+    )
+
+
+def spa_total_row_groups(spa, column):  # 统计当前 SPA 管理列的 row group 总数。
+    """统计用于计算平均访问比例的 row group 总数。"""
+    return sum(len(bounds) for bounds in spa.row_group_bounds.get(column, {}).values())  # 汇总每个文件的 row group 数。
+
+
+def _calibration_cache_key(datasetdir, column, max_files, file_offset):  # 生成成本标定缓存键。
+    """把数据集窗口和目标列组合成稳定的缓存键。"""
+    return (os.path.abspath(datasetdir), column, max_files, file_offset)  # 使用绝对路径和文件窗口信息标识一次标定配置。
+
+
+def _apply_calibrated_costs(spa, costs):  # 把自动标定出的成本写回到 SPA 成本模型。
+    """让后续预算更新和建索引决策使用真实测得的成本。"""
+    spa.allocator.cost_model.scan_cost = costs.scan_cost  # 更新 tscan：真实扫描单个 row group 的平均时间。
+    spa.allocator.cost_model.build_cost = costs.build_cost  # 更新 tbuild：真实构建单块索引的平均时间。
+    spa.allocator.cost_model.probe_cost = costs.probe_cost  # 更新 tprobe：真实 probe 单块索引的平均 CPU 时间。
+
+
+def resolve_spa_costs(datasetdir, column, spa, max_files=1, file_offset=0) -> SPACalibratedCosts:  # 获取当前数据集窗口对应的 SPA 自动标定成本。
+    """优先复用缓存；若没有缓存，则真实随机采样 row group 进行成本标定。"""
+    cache_key = _calibration_cache_key(datasetdir, column, max_files, file_offset)  # 先生成当前实验窗口的缓存键。
+    if cache_key not in SPA_COST_CACHE:  # 如果此前还没有为这组数据做过标定。
+        curtime = time.time()  # 记录本次自动标定开始时间。
+        SPA_COST_CACHE[cache_key] = calibrate_spa_costs(  # 真实访问随机数量的 row group 来自动标定三类成本。
+            spa,  # 传入已经加载完元数据的 SPA 对象。
+            column,  # 传入需要标定的列名。
+            random_seed=CALIBRATION_RANDOM_SEED,  # 使用固定随机种子保证实验可复现。
+            min_sample_blocks=CALIBRATION_MIN_BLOCKS,  # 规定最少采样多少个 row group。
+            max_sample_blocks=CALIBRATION_MAX_BLOCKS,  # 规定最多采样多少个 row group。
+            fallback_scan_cost=args.spa_scan_cost,  # 仅在完全无法采样时，才退回命令行里的旧成本值。
+            fallback_build_cost=args.spa_build_cost,  # 仅在完全无法采样时，才退回命令行里的旧成本值。
+            fallback_probe_cost=args.spa_probe_cost,  # 仅在完全无法采样时，才退回命令行里的旧成本值。
+        )  # 自动标定流程结束。
+        costs = SPA_COST_CACHE[cache_key]  # 取出刚完成标定的结果。
+        print(  # 输出本次真实标定的结果，便于实验日志对照。
+            "spa calibrated costs for dataset {}, column {} are scan_cost={}, build_cost={}, probe_cost={}, sampled_blocks={}, probe_iterations={}, used_fallback={}, calibration time is {} s".format(
+                datasetdir,
+                column,
+                costs.scan_cost,
+                costs.build_cost,
+                costs.probe_cost,
+                costs.sampled_blocks,
+                costs.probe_iterations,
+                costs.used_fallback,
+                time.time() - curtime,
+            )
+        )
+    else:  # 如果此前已经标定过相同的数据窗口和列。
+        costs = SPA_COST_CACHE[cache_key]  # 直接复用缓存中的标定结果。
+        print(  # 输出缓存命中信息，说明本次没有再次采样磁盘块。
+            "spa reuse calibrated costs for dataset {}, column {} with scan_cost={}, build_cost={}, probe_cost={}, sampled_blocks={}, probe_iterations={}, used_fallback={}".format(
+                datasetdir,
+                column,
+                costs.scan_cost,
+                costs.build_cost,
+                costs.probe_cost,
+                costs.sampled_blocks,
+                costs.probe_iterations,
+                costs.used_fallback,
+            )
+        )
+    return costs  # 返回最终要应用到 SPA 成本模型里的成本参数。
+
+
+def replay_workload(spa, prelog, column, datasetdir=None, emit_segments=False):  # 重放 workload 并统计 SPA 指标。
+    """重放 workload，返回整体平均查询时间和平均访问 row group 数。"""
+    total_blocks = 0  # 累计所有查询访问的 row group 数。
+    total_time = 0  # 累计所有查询耗时。
+    total_queries = 0  # 累计查询数量。
+    segment_blocks = 0  # 累计当前 selectivity 分段访问的 row group 数。
+    segment_time = 0  # 累计当前 selectivity 分段查询耗时。
+    segment_queries = 0  # 累计当前 selectivity 分段查询数量。
+    current_selectivity = ""  # 保存当前 selectivity 标签。
+    with open(prelog, "r", encoding="UTF-8") as workload:  # 打开 workload 文件。
+        for line in workload:  # 逐行读取 workload。
+            if "selectivity" in line:  # selectivity 行表示新分段开始。
+                if emit_segments:  # 如果需要输出分段指标。
+                    print_segment(datasetdir, column, current_selectivity, segment_queries, segment_blocks, segment_time)  # 输出上一段指标。
+                current_selectivity = selectivity_label(line)  # 更新当前分段标签。
+                segment_blocks = 0  # 重置当前分段访问 row group 计数。
+                segment_time = 0  # 重置当前分段耗时。
+                segment_queries = 0  # 重置当前分段查询数量。
+                continue  # 分段行不是查询。
+            searchrange = parse_search_range(line)  # 尝试解析查询范围。
+            if searchrange is None:  # 如果不是 range/point 查询。
+                continue  # 跳过非查询行。
+            curtime = time.time()  # 记录查询开始时间。
+            spa_ans = spa.range_search(searchrange, column)  # 执行 SPA 查询，同时继续在线更新预算和索引。
+            elapsed = time.time() - curtime  # 计算本次查询耗时。
+            result_size = len(spa_ans)  # 统计本次查询需要访问的 row group 数。
+            total_blocks += result_size  # 累加整体访问 row group 数。
+            total_time += elapsed  # 累加整体查询时间。
+            total_queries += 1  # 累加整体查询数量。
+            segment_blocks += result_size  # 累加当前分段访问 row group 数。
+            segment_time += elapsed  # 累加当前分段查询时间。
+            segment_queries += 1  # 累加当前分段查询数量。
+    if emit_segments:  # 文件结束后，如果需要分段输出。
+        print_segment(datasetdir, column, current_selectivity, segment_queries, segment_blocks, segment_time)  # 输出最后一段指标。
+    if total_queries == 0:  # 如果 workload 中没有查询。
+        return 0, 0  # 返回零指标。
+    return total_time / total_queries, total_blocks / total_queries  # 返回平均查询时间和平均访问 row group 数。
+
+
+def evaluate_performance(spa, prelog, column):  # 对外提供整体评测函数。
+    """重放 workload，返回 SPA 的平均查询时间和平均访问 row group 数。"""
+    return replay_workload(spa, prelog, column)  # 默认不输出分段。
+
+
+def evaluate_performance_by_selectivity(spa, prelog, column, datasetdir):  # 对外提供按 selectivity 分段输出的评测函数。
+    """按 selectivity 分段输出 SPA 指标，并返回整体平均指标。"""
+    return replay_workload(spa, prelog, column, datasetdir=datasetdir, emit_segments=True)  # 打开分段输出。
+
+
+def build_spa(datasetdir, column, max_files=1, file_offset=0):  # 按全局 args 创建 SPA 适配器。
+    """创建并初始化 SPA 索引。"""
+    spa = RootSPAIndex(  # 构造 SPA 根索引。
+        datasetdir,  # 数据集目录。
+        [column],  # 目标列列表。
+        deposit_factor=args.spa_deposit_factor,  # fd：无命中扫描后的预算充值比例。
+        reinvest_factor=args.spa_reinvest_factor,  # fr：成功跳过后的收益再投资比例。
+        scan_cost=0.0,  # 先占位为 0，稍后通过真实随机采样的 row group 自动标定 tscan。
+        build_cost=0.0,  # 先占位为 0，稍后通过真实随机采样的 row group 自动标定 tbuild。
+        probe_cost=0.0,  # 先占位为 0，稍后通过真实随机采样的 row group 自动标定 tprobe。
+        max_index_count=optional_limit(args.spa_max_index_count),  # 索引数量上限。
+        max_index_bytes=optional_limit(args.spa_max_index_bytes),  # 索引空间上限。
+        max_files=max_files,  # 只读取部分文件，便于小规模调试。
+        file_offset=file_offset,  # 文件偏移，用于切换数据文件窗口。
+        print_progress=False,  # compare 脚本默认不打印每个文件的元数据进度。
+    )
+    curtime = time.time()  # 记录元数据初始化开始时间。
+    spa.generateIndexes()  # 加载 row group min/max 元数据。
+    print("spa metadata initialization time is {} s".format(time.time() - curtime))  # 输出元数据初始化耗时。
+    costs = resolve_spa_costs(datasetdir, column, spa, max_files=max_files, file_offset=file_offset)  # 自动标定这组数据窗口的 SPA 成本。
+    _apply_calibrated_costs(spa, costs)  # 把真实测得的成本写回当前 SPA 对象。
+    print(  # 输出当前 SPA 实际启用的成本模型，方便实验日志核对。
+        "spa active cost model for dataset {}, column {} is scan_cost={}, build_cost={}, probe_cost={}".format(
+            datasetdir, column, costs.scan_cost, costs.build_cost, costs.probe_cost
+        )
+    )
+    return spa  # 返回初始化后的 SPA 对象。
+
+
+def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelog, max_files=1, file_offset=0):  # 用 train/predict 拆分方式评测 SPA。
+    """用 train workload 预热 SPA，再用 predict workload 评测。"""
+    train_prelog = resolve_prelog_path(train_prelog)  # 将训练 workload 转成绝对路径。
+    predict_prelog = resolve_prelog_path(predict_prelog)  # 将预测 workload 转成绝对路径。
+    spa = build_spa(datasetdir, column, max_files=max_files, file_offset=file_offset)  # 创建并初始化 SPA。
+    curtime = time.time()  # 记录 warmup 开始时间。
+    spa.warmup_from_workload(train_prelog, column)  # 回放训练 workload，让 SPA 积累预算并构建部分索引。
+    print("spa train warmup time is {} s".format(time.time() - curtime))  # 输出训练预热耗时。
+    print("spa summary after train is {}".format(spa.summary()))  # 输出训练后的预算和索引状态。
+    spa_search_time, spa_blocks = evaluate_performance_by_selectivity(spa, predict_prelog, column, datasetdir)  # 在预测 workload 上评测 SPA。
+    total_blocks = spa_total_row_groups(spa, column)  # 统计总 row group 数。
+    spa_blocks_ratio = spa_blocks / total_blocks if total_blocks else 0  # 计算平均访问 row group 比例。
+    print(
+        "for dataset {}, column {}, spa avg blks is {}, avg blks ratio is {}, search time is {}, summary is {}".format(
+            datasetdir, column, spa_blocks, spa_blocks_ratio, spa_search_time, spa.summary()
+        )
+    )
+    return spa  # 返回 SPA 对象，便于交互式调试。
+
+
+def compareCurDataset(datasetdir, column, prelogfile, max_files=1, file_offset=0):  # 用同一份 prelog 预热并评测 SPA。
+    """用同一份 prelog 运行 SPA 在线自适应评测。"""
+    prelogfile = resolve_prelog_path(prelogfile)  # 将 workload 转成绝对路径。
+    spa = build_spa(datasetdir, column, max_files=max_files, file_offset=file_offset)  # 创建并初始化 SPA。
+    spa_search_time, spa_blocks = evaluate_performance_by_selectivity(spa, prelogfile, column, datasetdir)  # 在线重放同一 workload。
+    print(
+        "for dataset {}, column {}, spa avg blks is {}, search time is {}, summary is {}".format(
+            datasetdir, column, spa_blocks, spa_search_time, spa.summary()
+        )
+    )  # 输出整体指标。
+    return spa  # 返回 SPA 对象。

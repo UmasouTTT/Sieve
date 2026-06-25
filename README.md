@@ -75,4 +75,45 @@ python index/simulator/blk_scale/diff_blksize.py.
 1. Dense data: python index/simulator/worsecasedata/dense_worst_case.py
 2. Sparse data: python index/simulator/worsecasedata/sparse_worst_case.py
 
+## SPA Adaptive Indexing
+
+The SPA proof-of-concept from "SPA: Economical and Workload-Driven Indexing for Data Analytics"
+is integrated as an `Index` adapter in `index/spaIndex.py`. It starts with only Parquet
+row-group min/max metadata and builds partial row-group indexes during queries according
+to the per-column economic budget `bc`.
+
+```python
+from index.spaIndex import RootSPAIndex, parse_spa_workload_queries
+
+spa = RootSPAIndex(
+    datasetdir,
+    [column],
+    deposit_factor=0.1,
+    reinvest_factor=0.5,
+    scan_cost=1.0,
+    build_cost=1.0,
+    probe_cost=0.01,
+)
+spa.generateIndexes()
+
+for query in parse_spa_workload_queries(prelogfile):
+    spa.range_search(query, column)
+
+print(spa.summary())
+```
+
+The corresponding CLI defaults are available in `param.py` as `--spa_deposit_factor`,
+`--spa_reinvest_factor`, `--spa_scan_cost`, `--spa_build_cost`, `--spa_probe_cost`,
+`--spa_max_index_count`, `--spa_max_index_bytes`, and `--spa_workload_file`.
+
+For index_compare-style experiments, use the SPA compare entry:
+
+```bash
+python index/simulator/index_compare/workload_aware_compare_ss_spa.py
+python index/simulator/index_compare/workload_aware_compare_wiki_spa.py
+python index/simulator/index_compare/workload_aware_compare_maps_spa.py
+```
+
+`index/generateindex/gen_spa.py` is kept as a small standalone initialization/warmup helper,
+but the workload-aware comparison path lives under `index/simulator/index_compare/`.
 
