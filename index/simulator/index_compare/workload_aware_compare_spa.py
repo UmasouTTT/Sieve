@@ -177,7 +177,7 @@ def evaluate_performance(spa, prelog, column):  # 对外提供整体评测函数
 
 def evaluate_performance_by_selectivity(spa, prelog, column, datasetdir):  # 对外提供按 selectivity 分段输出的评测函数。
     """按 selectivity 分段输出 SPA 指标，并返回整体平均指标。"""
-    return replay_workload(spa, prelog, column, datasetdir=datasetdir, emit_segments=True)  # 打开分段输出。
+    return replay_workload(spa, prelog, column, datasetdir=datasetdir)  # 打开分段输出。
 
 
 def build_spa(datasetdir, column, max_files=1, file_offset=0):  # 按全局 args 创建 SPA 适配器。

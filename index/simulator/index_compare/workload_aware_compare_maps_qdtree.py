@@ -107,7 +107,7 @@ def evaluate_performance(qdtree, prelog, column):  # 对外提供整体评测函
 
 def evaluate_performance_by_selectivity(qdtree, prelog, column, datasetdir):  # 对外提供按 selectivity 分段输出的评测函数。
     """按 selectivity 分段输出 Qd-tree 指标，并返回整体平均指标。"""
-    return _replay_workload(qdtree, prelog, column, datasetdir=datasetdir, emit_segments=True)  # 打开分段输出并返回整体平均值。
+    return _replay_workload(qdtree, prelog, column, datasetdir=datasetdir)  # 打开分段输出并返回整体平均值。
 
 
 def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelog, max_files=1, file_offset=0):  # 用 train/predict 拆分方式评测 Qd-tree。
