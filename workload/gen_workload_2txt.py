@@ -737,7 +737,7 @@ if __name__=="__main__":  # 只有直接运行当前脚本时，才执行下面�
 #     print("Start read data {}......".format(directory))  # 输出开始读取 Maps 数据的日志。
 #     all_data, individual_data, data_size = _obtain_data(directory, "lon", max_files=max_files, file_offset=file_offset)  # 读取 Maps 经度列的频次统计与排序键值。
 #     print("Read data finish !")  # 输出 Maps 数据读取完成日志。
-#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])  # 为 Maps 生成均匀训练/测试 workload。
+#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0])  # 为 Maps 生成均匀训练/测试 workload。
 #     f_train.close()  # 关闭 Maps 均匀训练输出文件。
 #     f_test.close()  # 关闭 Maps 均匀测试输出文件。
 
@@ -748,7 +748,7 @@ if __name__=="__main__":  # 只有直接运行当前脚本时，才执行下面�
 #     print("Start read data {}......".format(directory))  # 输出开始读取 StoreSales 数据的日志。
 #     all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number", max_files=max_files, file_offset=file_offset)  # 读取 StoreSales 票号列的频次统计与排序键值。
 #     print("Read data finish !")  # 输出 StoreSales 数据读取完成日志。
-#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])  # 为 StoreSales 生成均匀训练/测试 workload。
+#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0])  # 为 StoreSales 生成均匀训练/测试 workload。
 #     f_train.close()  # 关闭 StoreSales 均匀训练输出文件。
 #     f_test.close()  # 关闭 StoreSales 均匀测试输出文件。
 
@@ -759,6 +759,6 @@ if __name__=="__main__":  # 只有直接运行当前脚本时，才执行下面�
 #     print("Start read data {}......".format(directory))  # 输出开始读取 Wikipedia 数据的日志。
 #     all_data, individual_data, data_size = _obtain_data(directory, "pagecount", max_files=max_files, file_offset=file_offset)  # 读取 Wikipedia pagecount 列的频次统计与排序键值。
 #     print("Read data finish !")  # 输出 Wikipedia 数据读取完成日志。
-#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])  # 为 Wikipedia 生成均匀训练/测试 workload。
+#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0])  # 为 Wikipedia 生成均匀训练/测试 workload。
 #     f_train.close()  # 关闭 Wikipedia 均匀训练输出文件。
 #     f_test.close()  # 关闭 Wikipedia 均匀测试输出文件。

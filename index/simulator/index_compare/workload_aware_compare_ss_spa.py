@@ -15,9 +15,9 @@ from workload_aware_compare_spa import compareCurDataset_with_train  # 复用 SP
 
 
 if __name__ == "__main__":  # 脚本直接运行时执行 StoreSales 默认实验。
-    directory = "/mydata/data_100/StoreSales/"  # StoreSales 数据集目录，与 ss_qdtree 脚本保持一致。
+    directory = "/mydata/bigdata/data/StoreSales/"  # StoreSales 数据集目录，与 ss_qdtree 脚本保持一致。
     column = "ss_ticket_number"  # StoreSales workload 使用票号列。
-    max_files = 1  # 默认读取前 1 个文件，和非 Maps qdtree 脚本的轻量入口保持一致。
+    max_files = 10  # 默认读取前 1 个文件，和非 Maps qdtree 脚本的轻量入口保持一致。
     file_offset = 0  # 默认从第 0 个文件开始读取。
 
     train_prelogs = [  # 训练 workload 列表。
@@ -39,5 +39,5 @@ if __name__ == "__main__":  # 脚本直接运行时执行 StoreSales 默认实�
     ]  # 预测 workload 列表结束。
 
     for train_prelog, predict_prelog in zip(train_prelogs, predict_prelogs):  # 逐组运行 train/predict 实验。
-        print("test on prelog {}".format(train_prelog))  # 输出当前训练 workload。
+        print("\ntest on prelog {}".format(train_prelog))  # 输出当前训练 workload。
         compareCurDataset_with_train(directory, column, train_prelog, predict_prelog, max_files=max_files, file_offset=file_offset)  # 预热并评测当前 workload。

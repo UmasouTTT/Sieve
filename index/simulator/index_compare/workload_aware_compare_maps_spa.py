@@ -35,5 +35,5 @@ if __name__ == "__main__":  # 脚本直接运行时执行 Maps 默认实验。
     ]  # 预测 workload 列表结束。
 
     for train_prelog, predict_prelog in zip(train_prelogs, predict_prelogs):  # 逐组运行 train/predict 实验。
-        print("test on prelog {}".format(train_prelog))  # 输出当前训练 workload。
+        print("\ntest on prelog {}".format(train_prelog))  # 输出当前训练 workload。
         compareCurDataset_with_train(directory, column, train_prelog, predict_prelog, max_files=max_files, file_offset=file_offset)  # 预热并评测当前 workload。
