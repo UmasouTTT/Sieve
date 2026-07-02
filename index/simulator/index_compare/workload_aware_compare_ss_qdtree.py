@@ -145,23 +145,23 @@ if __name__ == "__main__":  # 脚本直接运行时执行 StoreSales / ss_ticket
     file_offset = 0  # 默认从第 0 个文件开始读取；可改成更大的值切换到另一段文件。
 
     train_prelogs = [  # 定义用于训练 Qd-tree 分区的 workload 列表。
-        "./prelogs/my/uniform/train/storesales_uniform_range_train.workload",  # uniform range 训练 workload。
-        "./prelogs/my/uniform/train/storesales_uniform_point_train.workload",  # uniform point 训练 workload。
-        "./prelogs/my/cluster/train/storesales_workloadAware_range_train.workload",  # cluster range 训练 workload。
-        "./prelogs/my/cluster/train/storesales_workloadAware_point_train.workload",  # cluster point 训练 workload。
-        "./prelogs/my/mix/train/storesales_cluster_mix_train.workload",  # cluster mix 训练 workload。
-        "./prelogs/my/mix/train/storesales_uniform_mix_train.workload",  # uniform mix 训练 workload。
+        "./prelogs/my_new1/uniform/train/storesales_uniform_range_train.workload",  # uniform range 训练 workload。
+        "./prelogs/my_new1/uniform/train/storesales_uniform_point_train.workload",  # uniform point 训练 workload。
+        "./prelogs/my_new1/cluster/train/storesales_workloadAware_range_train.workload",  # cluster range 训练 workload。
+        "./prelogs/my_new1/cluster/train/storesales_workloadAware_point_train.workload",  # cluster point 训练 workload。
+        "./prelogs/my_new1/mix/train/storesales_cluster_mix_train.workload",  # cluster mix 训练 workload。
+        "./prelogs/my_new1/mix/train/storesales_uniform_mix_train.workload",  # uniform mix 训练 workload。
     ]  # 训练 workload 列表结束。
 
     predict_prelogs = [  # 定义与训练 workload 一一对应的预测 workload 列表。
-        "./prelogs/my/uniform/test/storesales_uniform_range_test.workload",  # uniform range 预测 workload。
-        "./prelogs/my/uniform/test/storesales_uniform_point_test.workload",  # uniform point 预测 workload。
-        "./prelogs/my/cluster/test/storesales_workloadAware_range_test.workload",  # cluster range 预测 workload。
-        "./prelogs/my/cluster/test/storesales_workloadAware_point_test.workload",  # cluster point 预测 workload。
-        "./prelogs/my/mix/test/storesales_cluster_mix_test.workload",  # cluster mix 预测 workload。
-        "./prelogs/my/mix/test/storesales_uniform_mix_test.workload",  # uniform mix 预测 workload。
+        "./prelogs/my_new1/uniform/test/storesales_uniform_range_test.workload",  # uniform range 预测 workload。
+        "./prelogs/my_new1/uniform/test/storesales_uniform_point_test.workload",  # uniform point 预测 workload。
+        "./prelogs/my_new1/cluster/test/storesales_workloadAware_range_test.workload",  # cluster range 预测 workload。
+        "./prelogs/my_new1/cluster/test/storesales_workloadAware_point_test.workload",  # cluster point 预测 workload。
+        "./prelogs/my_new1/mix/test/storesales_cluster_mix_test.workload",  # cluster mix 预测 workload。
+        "./prelogs/my_new1/mix/test/storesales_uniform_mix_test.workload",  # uniform mix 预测 workload。
     ]  # 预测 workload 列表结束。
 
     for train_prelog, predict_prelog in zip(train_prelogs, predict_prelogs):  # 逐组运行 train/predict 实验。
-        print("test on prelog {}".format(train_prelog))  # 输出当前正在评测的训练 workload。
+        print("\ntest on prelog {}".format(train_prelog))  # 输出当前正在评测的训练 workload。
         compareCurDataset_with_train(directory, column, train_prelog, predict_prelog, max_files=max_files, file_offset=file_offset)  # 构建并评测当前 workload 对应的 Qd-tree。

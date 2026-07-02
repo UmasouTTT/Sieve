@@ -17,6 +17,37 @@ def _list_files(directory, max_files=None, file_offset=0):  # 根据目录和限
         files = files[:max_files]  # 只保留前 max_files 个文件，缩小读取规模。
     return [directory + _ for _ in files]  # 按原脚本风格把目录和文件名拼接成完整路径列表。
 
+class TrainPredictWorkloadWriter:
+    def __init__(self, train_file, predict_file, chunk_size=50, train_size=45):
+        self.train_file = train_file
+        self.predict_file = predict_file
+        self.chunk_size = chunk_size
+        self.train_size = train_size
+        self.buffer = []
+
+    def write(self, line):
+        if line.startswith("selectivity") or line.startswith("Selectivity"):
+            self._flush()
+            self.train_file.write(line)
+            self.predict_file.write(line)
+            return
+        self.buffer.append(line)
+        if len(self.buffer) >= self.chunk_size:
+            self._flush()
+
+    def _flush(self):
+        if not self.buffer:
+            return
+        self.train_file.writelines(self.buffer[:self.train_size])
+        if len(self.buffer) > self.train_size:
+            self.predict_file.writelines(self.buffer[self.train_size:])
+        self.buffer = []
+
+    def close(self):
+        self._flush()
+        self.train_file.close()
+        self.predict_file.close()
+
 def gen_workload(directory, column, max_files=None, file_offset=0):  # 生成随机范围查询与点查询混合输出的基础 workload。
     """
     随机范围查+点查的负载生成，生成结果不会带opt索引的值
@@ -431,6 +462,58 @@ def generate_point_query_clustered(file, directory, column, all_data, individual
     # 这里保留原脚本结构，当前函数通过文件写出结果，不再显式返回 queries。 
     return  # 显式结束函数。
 
+def gen_uniform_range_workload_split(file_train, file_test, all_data, individual_data, data_size, selectivities=[0.00001], train_query_amount=1000, test_query_amount=100):  # 生成均匀扫描式范围查询训练/测试 workload。
+    sizel = len(individual_data)  # 记录去重有序键值数量。
+    for selectivity in selectivities:  # 对每一档选择率分别生成训练与测试查询。
+        print("selectivity {} start".format(selectivity))  # 输出当前选择率开始生成的日志。
+        file_train.write("selectivity {} start\n".format(selectivity))  # 将当前选择率标记写入训练输出文件。
+        file_test.write("selectivity {} start\n".format(selectivity))  # 将当前选择率标记写入测试输出文件。
+        select_length = max(1, int(selectivity * sizel))  # 根据选择率换算当前查询覆盖的离散值长度。
+
+        train_loopstep = max(1, int(sizel / train_query_amount))  # 计算训练查询在值域上的均匀步长。
+        test_loopstep = max(1, int(sizel / test_query_amount))  # 计算测试查询在值域上的均匀步长。
+
+        train_start = random.randint(0, train_loopstep-1)  # 随机选择训练查询的起始偏移位置。
+        test_start = random.randint(0, test_loopstep-1)  # 随机选择测试查询的起始偏移位置。
+
+        for _ in range(train_query_amount):  # 逐条生成训练查询。
+            curstart = min(train_start, sizel - 1)  # 计算当前训练查询的起始位置，并防止越界。
+            curends = min(curstart + select_length, sizel - 1)  # 计算当前训练查询的结束位置，并防止越界。
+            print("range:{},{}".format(individual_data[curstart], individual_data[curends]))  # 输出当前训练查询边界。
+            file_train.write("range:{},{}\n".format(individual_data[curstart], individual_data[curends]))  # 将当前训练查询写入训练输出文件。
+            train_start += train_loopstep  # 将训练起点向后推进一个均匀步长。
+
+        for _ in range(test_query_amount):  # 逐条生成测试查询。
+            curstart = min(test_start, sizel - 1)  # 计算当前测试查询的起始位置，并防止越界。
+            curends = min(curstart + select_length, sizel - 1)  # 计算当前测试查询的结束位置，并防止越界。
+            print("range:{},{}".format(individual_data[curstart], individual_data[curends]))  # 输出当前测试查询边界。
+            file_test.write("range:{},{}\n".format(individual_data[curstart], individual_data[curends]))  # 将当前测试查询写入测试输出文件。
+            test_start += test_loopstep  # 将测试起点向后推进一个均匀步长。
+
+def gen_uniform_point_workload_split(file_train, file_test, all_data, individual_data, data_size, train_query_amount=1000, test_query_amount=100):  # 生成均匀扫描式点查询训练/测试 workload。
+    sizel = len(individual_data)  # 记录去重有序键值数量。
+    print("selectivity point start")  # 输出点查询开始生成的日志。
+    file_train.write("selectivity point start\n")  # 将点查询标记写入训练输出文件。
+    file_test.write("selectivity point start\n")  # 将点查询标记写入测试输出文件。
+
+    train_loopstep = max(1, int(sizel / train_query_amount))  # 计算训练点查询在值域上的均匀步长。
+    test_loopstep = max(1, int(sizel / test_query_amount))  # 计算测试点查询在值域上的均匀步长。
+
+    train_start = random.randint(0, train_loopstep-1)  # 随机选择训练点查询的起始偏移位置。
+    test_start = random.randint(0, test_loopstep-1)  # 随机选择测试点查询的起始偏移位置。
+
+    for _ in range(train_query_amount):  # 逐条生成训练点查询。
+        curstart = min(train_start, sizel - 1)  # 计算当前训练点查询位置，并防止越界。
+        print("range:{},{}".format(individual_data[curstart], individual_data[curstart]))  # 输出当前训练点查询。
+        file_train.write("range:{},{}\n".format(individual_data[curstart], individual_data[curstart]))  # 将当前训练点查询写入训练输出文件。
+        train_start += train_loopstep  # 将训练点查询位置向后推进一个均匀步长。
+
+    for _ in range(test_query_amount):  # 逐条生成测试点查询。
+        curstart = min(test_start, sizel - 1)  # 计算当前测试点查询位置，并防止越界。
+        print("range:{},{}".format(individual_data[curstart], individual_data[curstart]))  # 输出当前测试点查询。
+        file_test.write("range:{},{}\n".format(individual_data[curstart], individual_data[curstart]))  # 将当前测试点查询写入测试输出文件。
+        test_start += test_loopstep  # 将测试点查询位置向后推进一个均匀步长。
+
 def gen_uniform_workload(file_train, file_test, all_data, individual_data, data_size, selectivities=[0.00001, 0], train_query_amount=1000, test_query_amount=100):  # 生成均匀扫描式的训练/测试 workload。
     sizel = len(individual_data)  # 记录去重有序键值数量。
     for selectivity in selectivities:  # 对每一档选择率分别生成训练与测试查询。
@@ -578,88 +661,94 @@ if __name__=="__main__":  # 只有直接运行当前脚本时，才执行下面�
 
 # *************************************************Cluster********************************************************
 
-    directory = "/mydata/bigdata/data/Maps/"  # 指定 Maps 数据集目录。
-    f_train = open("./maps_workloadAware_point_train.workload", "w+")  # 打开 Maps workload-aware 输出文件。
-    f_test = open("./maps_workloadAware_point_test.workload", "w+")
-    print("Start read data {}......".format(directory))  # 输出开始读取 Maps 数据的日志。
-    all_data, individual_data, data_size = _obtain_data(directory, "lon", max_files=max_files, file_offset=file_offset)  # 读取 Maps 数据集中经度列的频次统计与排序键值。
-    print("Read data finish !")  # 输出 Maps 数据读取完成日志。
-    generate_query_clustered_mix(f_train, f_test, all_data, individual_data, data_size, selectivities=[0], randomseed=0, cluster_amount=20, queries_in_each_cluster=50)
-    # generate_query_clustered(f, directory, "lon", all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=20,
+    # directory = "/mydata/bigdata/data/Maps/"  # 指定 Maps 数据集目录。
+    # f_range = TrainPredictWorkloadWriter(open("./maps_workloadAware_range_train.workload", "w+"), open("./maps_workloadAware_range_test.workload", "w+"))  # 打开 Maps workload-aware 训练/测试范围查询输出文件。
+    # f_point = TrainPredictWorkloadWriter(open("./maps_workloadAware_point_train.workload", "w+"), open("./maps_workloadAware_point_test.workload", "w+"))
+    # print("Start read data {}......".format(directory))  # 输出开始读取 Maps 数据的日志。
+    # all_data, individual_data, data_size = _obtain_data(directory, "lon", max_files=max_files, file_offset=file_offset)  # 读取 Maps 数据集中经度列的频次统计与排序键值。
+    # print("Read data finish !")  # 输出 Maps 数据读取完成日志。
+    # generate_query_clustered(f_range, directory, "lon", all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=20,
     #                          queries_in_each_cluster=50, percentage=1)  # 为 Maps 数据集生成聚簇范围查询 workload。
-    # generate_point_query_clustered(f, directory, "lon", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
+    # generate_point_query_clustered(f_point, directory, "lon", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
     #                          queries_in_each_cluster=50, percentage=1)  # 为 Maps 数据集生成聚簇点查询 workload。
-    f_train.close()  # 关闭 Maps 输出文件。
-    f_test.close()  # 关闭 Maps 输出文件。
+    # f_range.close()  # 关闭 Maps 输出文件。
+    # f_point.close()  # 关闭 Maps 输出文件。
 
 
-    directory = "/mydata/bigdata/data/StoreSales/"  # 指定 StoreSales 数据集目录。
-    f_train = open("./storesales_workloadAware_point_train.workload", "w+")  # 打开 StoreSales workload-aware 输出文件。
-    f_test = open("./storesales_workloadAware_point_test.workload", "w+")
-    all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number", max_files=max_files, file_offset=file_offset)  # 读取 StoreSales 数据集票号列的频次统计与排序键值。
-    generate_query_clustered_mix(f_train, f_test, all_data, individual_data, data_size, selectivities=[0], randomseed=0, cluster_amount=20, queries_in_each_cluster=50)
-    # generate_query_clustered(f, directory, "ss_ticket_number", all_data, individual_data, data_size, selectivities=[0.00001],
+    # directory = "/mydata/bigdata/data/StoreSales/"  # 指定 StoreSales 数据集目录。
+    # f_range = TrainPredictWorkloadWriter(open("./storesales_workloadAware_range_train.workload", "w+"), open("./storesales_workloadAware_range_test.workload", "w+"))  # 打开 StoreSales workload-aware 训练/测试范围查询输出文件。
+    # f_point = TrainPredictWorkloadWriter(open("./storesales_workloadAware_point_train.workload", "w+"), open("./storesales_workloadAware_point_test.workload", "w+"))
+    # all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number", max_files=max_files, file_offset=file_offset)  # 读取 StoreSales 数据集票号列的频次统计与排序键值。
+    # generate_query_clustered(f_range, directory, "ss_ticket_number", all_data, individual_data, data_size, selectivities=[0.00001],
     #                      randomseed=0, cluster_amount=20,
     #                      queries_in_each_cluster=50, percentage=1)  # 为 StoreSales 数据集生成聚簇范围查询 workload。
-    # generate_point_query_clustered(f, directory, "ss_ticket_number", all_data, individual_data, data_size, randomseed=0,
+    # generate_point_query_clustered(f_point, directory, "ss_ticket_number", all_data, individual_data, data_size, randomseed=0,
     #                            cluster_amount=20,
     #                            queries_in_each_cluster=50, percentage=1)  # 为 StoreSales 数据集生成聚簇点查询 workload。
-    f_train.close()  # 关闭 StoreSales 输出文件。
-    f_test.close()
+    # f_range.close()  # 关闭 StoreSales 输出文件。
+    # f_point.close()
 
-    directory = "/mydata/bigdata/data/Wikipedia/"  # 指定 Wikipedia 数据集目录。
-    f_train = open("./wiki_workloadAware_point_train.workload", "w+")  # 打开 Wikipedia workload-aware 输出文件。
-    f_test = open("./wiki_workloadAware_point_test.workload", "w+")
-    print("Start read data {}......".format(directory))  # 输出开始读取 Wikipedia 数据的日志。
-    all_data, individual_data, data_size = _obtain_data(directory, "pagecount", max_files=max_files, file_offset=file_offset)  # 读取 Wikipedia 数据集中 pagecount 列的频次统计与排序键值。
-    print("Read data finish !")  # 输出 Wikipedia 数据读取完成日志。
-    generate_query_clustered_mix(f_train, f_test, all_data, individual_data, data_size, selectivities=[0], randomseed=0, cluster_amount=20, queries_in_each_cluster=50)    
-    # generate_query_clustered(f, directory, "pagecount", all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=20,
+    # directory = "/mydata/bigdata/data/Wikipedia/"  # 指定 Wikipedia 数据集目录。
+    # f_range = TrainPredictWorkloadWriter(open("./wiki_workloadAware_range_train.workload", "w+"), open("./wiki_workloadAware_range_test.workload", "w+"))  # 打开 Wikipedia workload-aware 训练/测试范围查询输出文件。
+    # f_point = TrainPredictWorkloadWriter(open("./wiki_workloadAware_point_train.workload", "w+"), open("./wiki_workloadAware_point_test.workload", "w+"))
+    # print("Start read data {}......".format(directory))  # 输出开始读取 Wikipedia 数据的日志。
+    # all_data, individual_data, data_size = _obtain_data(directory, "pagecount", max_files=max_files, file_offset=file_offset)  # 读取 Wikipedia 数据集中 pagecount 列的频次统计与排序键值。
+    # print("Read data finish !")  # 输出 Wikipedia 数据读取完成日志。 
+    # generate_query_clustered(f_range, directory, "pagecount", all_data, individual_data, data_size, selectivities=[0.00001], randomseed=0, cluster_amount=20,
     #                          queries_in_each_cluster=50, percentage=1)  # 为 Wikipedia 数据集生成聚簇范围查询 workload。
-    # generate_point_query_clustered(f, directory, "pagecount", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
+    # generate_point_query_clustered(f_point, directory, "pagecount", all_data, individual_data, data_size, randomseed=0, cluster_amount=20,
     #                          queries_in_each_cluster=50, percentage=1)  # 为 Wikipedia 数据集生成聚簇点查询 workload。
-    f_train.close()  # 关闭 Wikipedia 输出文件。
-    f_test.close()  # 关闭 Wikipedia 输出文件。
+    # f_range.close()  # 关闭 Wikipedia 输出文件。
+    # f_point.close()  # 关闭 Wikipedia 输出文件。
 
 
 # *************************************************Uniform********************************************************
 
-    # directory = "/mydata/bigdata/data/Maps/"  # 旧版 Maps 均匀 workload 生成入口，当前保留注释。
-    # f_train = open("./maps_uniform_point_train.workload", "w+")  # 旧版 Maps 均匀 workload 输出文件。
-    # f_test = open("./maps_uniform_point_test.workload", "w+")
-    # print("Start read data {}......".format(directory))  # 旧版 Maps 数据读取开始日志。
-    # all_data, individual_data, data_size = _obtain_data(directory, "lon", max_files=max_files, file_offset=file_offset)  # 旧版读取 Maps 经度列数据。
-    # print("Read data finish !")  # 旧版 Maps 数据读取完成日志。
-    # gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0])
-    # # generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)  # 旧版生成 Maps 均匀范围查询。
-    # # generate_query_point(f, all_data, individual_data, data_size, query_amount = 1000)  # 旧版生成 Maps 点查询。
-    # f_train.close()  # 关闭旧版 Maps 均匀 workload 文件。
-    # f_test.close()  # 关闭旧版 Maps 均匀 workload 文件。
+    directory = "/mydata/bigdata/data/Maps/"  # 指定 Maps 数据集目录。
+    f_range_train = open("./maps_uniform_range_train.workload", "w+")  # 打开 Maps 均匀范围查询训练输出文件。
+    f_range_test = open("./maps_uniform_range_test.workload", "w+")  # 打开 Maps 均匀范围查询测试输出文件。
+    f_point_train = open("./maps_uniform_point_train.workload", "w+")  # 打开 Maps 均匀点查询训练输出文件。
+    f_point_test = open("./maps_uniform_point_test.workload", "w+")
+    print("Start read data {}......".format(directory))  # 输出开始读取 Maps 数据的日志。
+    all_data, individual_data, data_size = _obtain_data(directory, "lon", max_files=max_files, file_offset=file_offset)  # 读取 Maps 经度列数据。
+    print("Read data finish !")  # 输出 Maps 数据读取完成日志。
+    gen_uniform_range_workload_split(f_range_train, f_range_test, all_data, individual_data, data_size, selectivities=[0.00001], train_query_amount=1000, test_query_amount=100)  # 为 Maps 生成均匀范围查询 workload。
+    gen_uniform_point_workload_split(f_point_train, f_point_test, all_data, individual_data, data_size, train_query_amount=1000, test_query_amount=100)  # 为 Maps 生成均匀点查询 workload。
+    f_range_train.close()  # 关闭 Maps 均匀范围查询训练输出文件。
+    f_range_test.close()  # 关闭 Maps 均匀范围查询测试输出文件。
+    f_point_train.close()  # 关闭 Maps 均匀点查询训练输出文件。
+    f_point_test.close()  # 关闭 Maps 均匀点查询测试输出文件。
     
-    # directory = "/mydata/bigdata/data/StoreSales/"  # 旧版 StoreSales 均匀 workload 生成入口，当前保留注释。
-    # f_train = open("./storesales_uniform_point_train.workload", "w+")  # 旧版 StoreSales 均匀 workload 输出文件。
-    # f_test = open("./storesales_uniform_point_test.workload", "w+")
-    # print("Start read data {}......".format(directory))  # 旧版 StoreSales 数据读取开始日志。
-    # all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number", max_files=max_files, file_offset=file_offset)  # 旧版读取 StoreSales 票号列数据。
-    # print("Read data finish !")  # 旧版 StoreSales 数据读取完成日志。
-    # gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0])
-    # # generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)  # 旧版生成 StoreSales 均匀范围查询。
-    # # generate_query_point(f, all_data, individual_data, data_size, query_amount=1000)  # 旧版生成 StoreSales 点查询。
-    # f_train.close()  # 关闭旧版 StoreSales 均匀 workload 文件。
-    # f_test.close()  # 关闭旧版 StoreSales 均匀 workload 文件。
+    directory = "/mydata/bigdata/data/StoreSales/"  # 指定 StoreSales 数据集目录。
+    f_range_train = open("./storesales_uniform_range_train.workload", "w+")  # 打开 StoreSales 均匀范围查询训练输出文件。
+    f_range_test = open("./storesales_uniform_range_test.workload", "w+")  # 打开 StoreSales 均匀范围查询测试输出文件。
+    f_point_train = open("./storesales_uniform_point_train.workload", "w+")  # 打开 StoreSales 均匀点查询训练输出文件。
+    f_point_test = open("./storesales_uniform_point_test.workload", "w+")
+    print("Start read data {}......".format(directory))  # 输出开始读取 StoreSales 数据的日志。
+    all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number", max_files=max_files, file_offset=file_offset)  # 读取 StoreSales 票号列数据。
+    print("Read data finish !")  # 输出 StoreSales 数据读取完成日志。
+    gen_uniform_range_workload_split(f_range_train, f_range_test, all_data, individual_data, data_size, selectivities=[0.00001], train_query_amount=1000, test_query_amount=100)  # 为 StoreSales 生成均匀范围查询 workload。
+    gen_uniform_point_workload_split(f_point_train, f_point_test, all_data, individual_data, data_size, train_query_amount=1000, test_query_amount=100)  # 为 StoreSales 生成均匀点查询 workload。
+    f_range_train.close()  # 关闭 StoreSales 均匀范围查询训练输出文件。
+    f_range_test.close()  # 关闭 StoreSales 均匀范围查询测试输出文件。
+    f_point_train.close()  # 关闭 StoreSales 均匀点查询训练输出文件。
+    f_point_test.close()  # 关闭 StoreSales 均匀点查询测试输出文件。
     
     
-    # directory = "/mydata/bigdata/data/Wikipedia/"  # 旧版 Wikipedia 均匀 workload 生成入口，当前保留注释。
-    # f_train = open("./wiki_uniform_point_train.workload", "w+")  # 旧版 Wikipedia 均匀 workload 输出文件。
-    # f_test = open("./wiki_uniform_point_test.workload", "w+")
-    # print("Start read data {}......".format(directory))  # 旧版 Wikipedia 数据读取开始日志。
-    # all_data, individual_data, data_size = _obtain_data(directory, "pagecount", max_files=max_files, file_offset=file_offset)  # 旧版读取 Wikipedia pagecount 列数据。
-    # print("Read data finish !")  # 旧版 Wikipedia 数据读取完成日志。
-    # gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0])
-    # # generate_query_uniform(f, all_data, individual_data, data_size, selectivities=[0.00001], query_amount=1000)  # 旧版生成 Wikipedia 均匀范围查询。
-    # # generate_query_point(f, all_data, individual_data, data_size, query_amount=1000)  # 旧版生成 Wikipedia 点查询。
-    # f_train.close()  # 关闭旧版 Wikipedia 均匀 workload 文件。
-    # f_test.close()  # 关闭旧版 Wikipedia 均匀 workload 文件。
+    directory = "/mydata/bigdata/data/Wikipedia/"  # 指定 Wikipedia 数据集目录。
+    f_range_train = open("./wiki_uniform_range_train.workload", "w+")  # 打开 Wikipedia 均匀范围查询训练输出文件。
+    f_range_test = open("./wiki_uniform_range_test.workload", "w+")  # 打开 Wikipedia 均匀范围查询测试输出文件。
+    f_point_train = open("./wiki_uniform_point_train.workload", "w+")  # 打开 Wikipedia 均匀点查询训练输出文件。
+    f_point_test = open("./wiki_uniform_point_test.workload", "w+")
+    print("Start read data {}......".format(directory))  # 输出开始读取 Wikipedia 数据的日志。
+    all_data, individual_data, data_size = _obtain_data(directory, "pagecount", max_files=max_files, file_offset=file_offset)  # 读取 Wikipedia pagecount 列数据。
+    print("Read data finish !")  # 输出 Wikipedia 数据读取完成日志。
+    gen_uniform_range_workload_split(f_range_train, f_range_test, all_data, individual_data, data_size, selectivities=[0.00001], train_query_amount=1000, test_query_amount=100)  # 为 Wikipedia 生成均匀范围查询 workload。
+    gen_uniform_point_workload_split(f_point_train, f_point_test, all_data, individual_data, data_size, train_query_amount=1000, test_query_amount=100)  # 为 Wikipedia 生成均匀点查询 workload。
+    f_range_train.close()  # 关闭 Wikipedia 均匀范围查询训练输出文件。
+    f_range_test.close()  # 关闭 Wikipedia 均匀范围查询测试输出文件。
+    f_point_train.close()  # 关闭 Wikipedia 均匀点查询训练输出文件。
+    f_point_test.close()  # 关闭 Wikipedia 均匀点查询测试输出文件。
 
 
 # # *************************************************longterm mix********************************************************
@@ -698,67 +787,67 @@ if __name__=="__main__":  # 只有直接运行当前脚本时，才执行下面�
 
 #     # # *************************************************mix_clustered********************************************************
 
-#     directory = "/mydata/bigdata/data/Maps/"  # 指定 Maps 数据集目录。
-#     f_train = open("./maps_cluster_mix.workload", "w+")  # 打开 Maps 混合训练 workload 输出文件。
-#     f_test = open("./maps_cluster_mix_test.workload", "w+")  # 打开 Maps 混合测试 workload 输出文件。
-#     print("Start read data {}......".format(directory))  # 输出开始读取 Maps 数据的日志。
-#     all_data, individual_data, data_size = _obtain_data(directory, "lon", max_files=max_files, file_offset=file_offset)  # 读取 Maps 经度列的频次统计与排序键值。
-#     print("Read data finish !")  # 输出 Maps 数据读取完成日志。
-#     generate_query_clustered_mix(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)  # 为 Maps 生成训练/测试拆分的混合聚簇 workload。
-#     f_train.close()  # 关闭 Maps 训练输出文件。
-#     f_test.close()  # 关闭 Maps 测试输出文件。
+    # directory = "/mydata/bigdata/data/Maps/"  # 指定 Maps 数据集目录。
+    # f_train = open("./maps_cluster_mix.workload", "w+")  # 打开 Maps 混合训练 workload 输出文件。
+    # f_test = open("./maps_cluster_mix_test.workload", "w+")  # 打开 Maps 混合测试 workload 输出文件。
+    # print("Start read data {}......".format(directory))  # 输出开始读取 Maps 数据的日志。
+    # all_data, individual_data, data_size = _obtain_data(directory, "lon", max_files=max_files, file_offset=file_offset)  # 读取 Maps 经度列的频次统计与排序键值。
+    # print("Read data finish !")  # 输出 Maps 数据读取完成日志。
+    # generate_query_clustered_mix(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=20, queries_in_each_cluster=15)  # 为 Maps 生成训练/测试拆分的混合聚簇 workload。
+    # f_train.close()  # 关闭 Maps 训练输出文件。
+    # f_test.close()  # 关闭 Maps 测试输出文件。
 
 
-#     directory = "/mydata/bigdata/data/StoreSales/"  # 指定 StoreSales 数据集目录。
-#     f_train = open("./storesales_cluster_mix.workload", "w+")  # 打开 StoreSales 混合训练 workload 输出文件。
-#     f_test = open("./storesales_cluster_mix_test.workload", "w+")  # 打开 StoreSales 混合测试 workload 输出文件。
-#     print("Start read data {}......".format(directory))  # 输出开始读取 StoreSales 数据的日志。
-#     all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number", max_files=max_files, file_offset=file_offset)  # 读取 StoreSales 票号列的频次统计与排序键值。
-#     print("Read data finish !")  # 输出 StoreSales 数据读取完成日志。
-#     generate_query_clustered_mix(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)  # 为 StoreSales 生成训练/测试拆分的混合聚簇 workload。
-#     f_train.close()  # 关闭 StoreSales 训练输出文件。
-#     f_test.close()  # 关闭 StoreSales 测试输出文件。
+    # directory = "/mydata/bigdata/data/StoreSales/"  # 指定 StoreSales 数据集目录。
+    # f_train = open("./storesales_cluster_mix.workload", "w+")  # 打开 StoreSales 混合训练 workload 输出文件。
+    # f_test = open("./storesales_cluster_mix_test.workload", "w+")  # 打开 StoreSales 混合测试 workload 输出文件。
+    # print("Start read data {}......".format(directory))  # 输出开始读取 StoreSales 数据的日志。
+    # all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number", max_files=max_files, file_offset=file_offset)  # 读取 StoreSales 票号列的频次统计与排序键值。
+    # print("Read data finish !")  # 输出 StoreSales 数据读取完成日志。
+    # generate_query_clustered_mix(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=20, queries_in_each_cluster=15)  # 为 StoreSales 生成训练/测试拆分的混合聚簇 workload。
+    # f_train.close()  # 关闭 StoreSales 训练输出文件。
+    # f_test.close()  # 关闭 StoreSales 测试输出文件。
 
 
-#     directory = "/mydata/bigdata/data/Wikipedia/"  # 指定 Wikipedia 数据集目录。
-#     f_train = open("./wiki_cluster_mix.workload", "w+")  # 打开 Wikipedia 混合训练 workload 输出文件。
-#     f_test = open("./wiki_cluster_mix_test.workload", "w+")  # 打开 Wikipedia 混合测试 workload 输出文件。
-#     print("Start read data {}......".format(directory))  # 输出开始读取 Wikipedia 数据的日志。
-#     all_data, individual_data, data_size = _obtain_data(directory, "pagecount", max_files=max_files, file_offset=file_offset)  # 读取 Wikipedia pagecount 列的频次统计与排序键值。
-#     print("Read data finish !")  # 输出 Wikipedia 数据读取完成日志。
-#     generate_query_clustered_mix(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=10, queries_in_each_cluster=15)  # 为 Wikipedia 生成训练/测试拆分的混合聚簇 workload。
-#     f_train.close()  # 关闭 Wikipedia 训练输出文件。
-#     f_test.close()  # 关闭 Wikipedia 测试输出文件。
+    # directory = "/mydata/bigdata/data/Wikipedia/"  # 指定 Wikipedia 数据集目录。
+    # f_train = open("./wiki_cluster_mix.workload", "w+")  # 打开 Wikipedia 混合训练 workload 输出文件。
+    # f_test = open("./wiki_cluster_mix_test.workload", "w+")  # 打开 Wikipedia 混合测试 workload 输出文件。
+    # print("Start read data {}......".format(directory))  # 输出开始读取 Wikipedia 数据的日志。
+    # all_data, individual_data, data_size = _obtain_data(directory, "pagecount", max_files=max_files, file_offset=file_offset)  # 读取 Wikipedia pagecount 列的频次统计与排序键值。
+    # print("Read data finish !")  # 输出 Wikipedia 数据读取完成日志。
+    # generate_query_clustered_mix(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0], randomseed=0, cluster_amount=20, queries_in_each_cluster=15)  # 为 Wikipedia 生成训练/测试拆分的混合聚簇 workload。
+    # f_train.close()  # 关闭 Wikipedia 训练输出文件。
+    # f_test.close()  # 关闭 Wikipedia 测试输出文件。
 
 # # # *************************************************mix_uniform********************************************************
-#     directory = "/mydata/bigdata/data/Maps/"  # 指定 Maps 数据集目录。
-#     f_train = open("./maps_uniform_train.workload", "w+")  # 打开 Maps 均匀训练 workload 输出文件。
-#     f_test = open("./maps_uniform_test.workload", "w+")  # 打开 Maps 均匀测试 workload 输出文件。
-#     print("Start read data {}......".format(directory))  # 输出开始读取 Maps 数据的日志。
-#     all_data, individual_data, data_size = _obtain_data(directory, "lon", max_files=max_files, file_offset=file_offset)  # 读取 Maps 经度列的频次统计与排序键值。
-#     print("Read data finish !")  # 输出 Maps 数据读取完成日志。
-#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0])  # 为 Maps 生成均匀训练/测试 workload。
-#     f_train.close()  # 关闭 Maps 均匀训练输出文件。
-#     f_test.close()  # 关闭 Maps 均匀测试输出文件。
+    # directory = "/mydata/bigdata/data/Maps/"  # 指定 Maps 数据集目录。
+    # f_train = open("./maps_uniform_train.workload", "w+")  # 打开 Maps 均匀训练 workload 输出文件。
+    # f_test = open("./maps_uniform_test.workload", "w+")  # 打开 Maps 均匀测试 workload 输出文件。
+    # print("Start read data {}......".format(directory))  # 输出开始读取 Maps 数据的日志。
+    # all_data, individual_data, data_size = _obtain_data(directory, "lon", max_files=max_files, file_offset=file_offset)  # 读取 Maps 经度列的频次统计与排序键值。
+    # print("Read data finish !")  # 输出 Maps 数据读取完成日志。
+    # gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])  # 为 Maps 生成均匀训练/测试 workload。
+    # f_train.close()  # 关闭 Maps 均匀训练输出文件。
+    # f_test.close()  # 关闭 Maps 均匀测试输出文件。
 
 
-#     directory = "/mydata/bigdata/data/StoreSales/"  # 指定 StoreSales 数据集目录。
-#     f_train = open("./storesales_uniform_train.workload", "w+")  # 打开 StoreSales 均匀训练 workload 输出文件。
-#     f_test = open("./storesales_uniform_test.workload", "w+")  # 打开 StoreSales 均匀测试 workload 输出文件。
-#     print("Start read data {}......".format(directory))  # 输出开始读取 StoreSales 数据的日志。
-#     all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number", max_files=max_files, file_offset=file_offset)  # 读取 StoreSales 票号列的频次统计与排序键值。
-#     print("Read data finish !")  # 输出 StoreSales 数据读取完成日志。
-#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0])  # 为 StoreSales 生成均匀训练/测试 workload。
-#     f_train.close()  # 关闭 StoreSales 均匀训练输出文件。
-#     f_test.close()  # 关闭 StoreSales 均匀测试输出文件。
+    # directory = "/mydata/bigdata/data/StoreSales/"  # 指定 StoreSales 数据集目录。
+    # f_train = open("./storesales_uniform_train.workload", "w+")  # 打开 StoreSales 均匀训练 workload 输出文件。
+    # f_test = open("./storesales_uniform_test.workload", "w+")  # 打开 StoreSales 均匀测试 workload 输出文件。
+    # print("Start read data {}......".format(directory))  # 输出开始读取 StoreSales 数据的日志。
+    # all_data, individual_data, data_size = _obtain_data(directory, "ss_ticket_number", max_files=max_files, file_offset=file_offset)  # 读取 StoreSales 票号列的频次统计与排序键值。
+    # print("Read data finish !")  # 输出 StoreSales 数据读取完成日志。
+    # gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])  # 为 StoreSales 生成均匀训练/测试 workload。
+    # f_train.close()  # 关闭 StoreSales 均匀训练输出文件。
+    # f_test.close()  # 关闭 StoreSales 均匀测试输出文件。
 
 
-#     directory = "/mydata/bigdata/data/Wikipedia/"  # 指定 Wikipedia 数据集目录。
-#     f_train = open("./wiki_uniform_train.workload", "w+")  # 打开 Wikipedia 均匀训练 workload 输出文件。
-#     f_test = open("./wiki_uniform_test.workload", "w+")  # 打开 Wikipedia 均匀测试 workload 输出文件。
-#     print("Start read data {}......".format(directory))  # 输出开始读取 Wikipedia 数据的日志。
-#     all_data, individual_data, data_size = _obtain_data(directory, "pagecount", max_files=max_files, file_offset=file_offset)  # 读取 Wikipedia pagecount 列的频次统计与排序键值。
-#     print("Read data finish !")  # 输出 Wikipedia 数据读取完成日志。
-#     gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0.000001, 0.0000001, 0])  # 为 Wikipedia 生成均匀训练/测试 workload。
-#     f_train.close()  # 关闭 Wikipedia 均匀训练输出文件。
-#     f_test.close()  # 关闭 Wikipedia 均匀测试输出文件。
+    # directory = "/mydata/bigdata/data/Wikipedia/"  # 指定 Wikipedia 数据集目录。
+    # f_train = open("./wiki_uniform_train.workload", "w+")  # 打开 Wikipedia 均匀训练 workload 输出文件。
+    # f_test = open("./wiki_uniform_test.workload", "w+")  # 打开 Wikipedia 均匀测试 workload 输出文件。
+    # print("Start read data {}......".format(directory))  # 输出开始读取 Wikipedia 数据的日志。
+    # all_data, individual_data, data_size = _obtain_data(directory, "pagecount", max_files=max_files, file_offset=file_offset)  # 读取 Wikipedia pagecount 列的频次统计与排序键值。
+    # print("Read data finish !")  # 输出 Wikipedia 数据读取完成日志。
+    # gen_uniform_workload(f_train, f_test, all_data, individual_data, data_size, selectivities=[0.00001, 0])  # 为 Wikipedia 生成均匀训练/测试 workload。
+    # f_train.close()  # 关闭 Wikipedia 均匀训练输出文件。
+    # f_test.close()  # 关闭 Wikipedia 均匀测试输出文件。
