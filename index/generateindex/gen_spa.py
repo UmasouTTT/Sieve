@@ -63,7 +63,7 @@ if __name__ == "__main__":  # 仅在脚本直接执行时运行入口逻辑。
         print_progress=True,  # 打开进度输出，方便长时间构建时观察状态。
     )  # SPA 索引对象创建结束。
     spa.generateIndexes()  # 初始化 row group min/max 元数据，此时不预建 block 索引。
-    costs = calibrate_spa_costs(  # 真实访问随机数量的 row group 来自动标定三类成本。
+    costs = calibrate_spa_costs(  # 真实访问所有 row group 来自动标定三类成本。
         spa,  # 传入已经加载完元数据的 SPA 对象。
         column,  # 传入需要标定的列名。
         random_seed=CALIBRATION_RANDOM_SEED,  # 使用固定随机种子保证实验可复现。
@@ -75,7 +75,7 @@ if __name__ == "__main__":  # 仅在脚本直接执行时运行入口逻辑。
     )  # 自动标定流程结束。
     apply_calibrated_costs(spa, costs)  # 把真实测得的成本写回当前 SPA 对象。
     print(  # 输出本次真实标定的结果，便于实验日志对照。
-        "spa calibrated costs for dir {}, column {} are scan_cost={}, build_cost={}, probe_cost={}, sampled_blocks={}, probe_iterations={}, used_fallback={}".format(
+        "spa calibrated costs for dir {}, column {} are scan_cost={}, build_cost={}, probe_cost={}, sampled_blocks={}, probe_iterations={}, scan_measurement_time={} s, build_measurement_time={} s, probe_measurement_time={} s, used_fallback={}".format(
             directory,
             column,
             costs.scan_cost,
@@ -83,6 +83,9 @@ if __name__ == "__main__":  # 仅在脚本直接执行时运行入口逻辑。
             costs.probe_cost,
             costs.sampled_blocks,
             costs.probe_iterations,
+            costs.scan_measurement_time,
+            costs.build_measurement_time,
+            costs.probe_measurement_time,
             costs.used_fallback,
         )
     )

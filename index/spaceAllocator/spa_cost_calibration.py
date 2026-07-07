@@ -3,7 +3,6 @@
 from __future__ import annotations  # 延迟解析类型注解，避免运行时循环导入问题。
 
 from dataclasses import dataclass  # 导入 dataclass，用于保存标定结果。
-import random  # 导入 random，用于随机采样 row group。
 from time import perf_counter  # 导入高精度计时器，用于测量短时间 CPU/IO 成本。
 from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple  # 导入类型注解工具。
 
@@ -23,6 +22,9 @@ class SPACalibratedCosts:  # 定义 SPA 自动标定后的成本结果。
     probe_cost: float  # tprobe：对单个 block 索引执行一次 probe 的平均 CPU 时间。
     sampled_blocks: int  # 本次标定实际采样了多少个 row group。
     probe_iterations: int  # 每个 sampled block 上平均使用了多少次 probe 来平滑计时误差。
+    scan_measurement_time: float
+    build_measurement_time: float
+    probe_measurement_time: float
     used_fallback: bool = False  # 标记本次是否因为无法采样而退回到手工兜底值。
 
 
@@ -50,28 +52,13 @@ def _collect_block_candidates(spa: "RootSPAIndex", column: str) -> List[BlockKey
     return candidates  # 返回全部候选 block。
 
 
-def _choose_sampled_blocks(  # 在候选 block 中随机选出一批用于标定。
-    candidates: Sequence[BlockKey],  # 输入候选 block 列表。
-    random_seed: int,  # 传入随机种子，保证实验可复现。
-    min_sample_blocks: int,  # 至少采样多少个 block。
-    max_sample_blocks: int,  # 至多采样多少个 block。
-) -> List[BlockKey]:  # 返回本次真正被选中的 block 列表。
-    if not candidates:  # 如果没有任何可采样 block。
-        return []  # 直接返回空列表。
-    rng = random.Random(random_seed)  # 创建独立随机源，避免影响全局 random 状态。
-    lower = min(len(candidates), max(1, int(min_sample_blocks)))  # 计算随机采样数量的下界。
-    upper = min(len(candidates), max(lower, int(max_sample_blocks)))  # 计算随机采样数量的上界，并确保不小于下界。
-    sample_count = rng.randint(lower, upper)  # 在上下界之间随机选择本次采样 block 数量。
-    return rng.sample(list(candidates), sample_count)  # 从候选集中无放回地抽取这些 block。
-
-
-def _build_probe_queries(block_index: SPABlockIndex, probe_iterations: int) -> List[Tuple[str, float, float]]:  # 基于真实 block 索引构造 probe 查询集合。
+def _build_probe_queries(block_index: SPABlockIndex, probe_iterations: int) -> List[Tuple[str, int, int]]:  # 基于真实 block 索引构造 probe 查询集合。
     values = block_index.values  # 取出当前 block 索引中的有序去重值列表。
     if values:  # 如果当前 block 至少有一个可索引值。
         left = values[0]  # 取最小值作为左边界。
         right = values[-1]  # 取最大值作为右边界。
         middle = values[len(values) // 2]  # 取中位附近的值作为点查样本。
-        span = max(right - left, 1.0)  # 计算一个非零跨度，用于构造越界 miss 查询。
+        span = max(right - left, 1)  # 计算一个非零跨度，用于构造越界 miss 查询。
         base_queries = [  # 构造一组既有命中也有未命中的 probe 查询。
             ("point", left, left),  # 用最小值做一次 point probe。
             ("point", middle, middle),  # 用中间值再做一次 point probe。
@@ -83,11 +70,11 @@ def _build_probe_queries(block_index: SPABlockIndex, probe_iterations: int) -> L
         ]  # 基础 probe 查询模板构造结束。
     else:  # 如果当前 block 没有任何可索引值。
         base_queries = [  # 退化为几次固定的空索引 probe。
-            ("point", 0.0, 0.0),  # 做一次 point probe。
-            ("range", -1.0, -1.0),  # 做一次左侧 miss probe。
-            ("range", 0.0, 0.0),  # 再做一次单点范围 probe。
+            ("point", 0, 0),  # 做一次 point probe。
+            ("range", -1, -1),  # 做一次左侧 miss probe。
+            ("range", 0, 0),  # 再做一次单点范围 probe。
         ]  # 空索引 probe 模板构造结束。
-    queries: List[Tuple[str, float, float]] = []  # 初始化最终 probe 查询列表。
+    queries: List[Tuple[str, int, int]] = []  # 初始化最终 probe 查询列表。
     while len(queries) < probe_iterations:  # 持续复制基础模板，直到达到目标 probe 次数。
         queries.extend(base_queries)  # 追加一轮 probe 模板。
     return queries[:probe_iterations]  # 截断到恰好 probe_iterations 次。
@@ -105,26 +92,29 @@ def calibrate_spa_costs(  # 通过真实采样 row group 自动标定 SPA 的三
     fallback_build_cost: Optional[float] = None,  # 当无法采样时，允许调用方提供 tbuild 兜底值。
     fallback_probe_cost: Optional[float] = None,  # 当无法采样时，允许调用方提供 tprobe 兜底值。
 ) -> SPACalibratedCosts:  # 返回本次自动标定得到的完整成本结果。
-    sampled_blocks = _choose_sampled_blocks(  # 先从全部候选 block 里随机抽样出本次要访问的 row group。
-        _collect_block_candidates(spa, column),  # 传入当前列下所有可采样的 block。
-        random_seed=random_seed,  # 传入随机种子。
-        min_sample_blocks=min_sample_blocks,  # 传入采样数量下界。
-        max_sample_blocks=max_sample_blocks,  # 传入采样数量上界。
-    )  # block 采样流程结束。
+    _ = (random_seed, min_sample_blocks, max_sample_blocks)
+    sampled_blocks = _collect_block_candidates(spa, column)  # 使用当前列下所有可采样的 row group 标定成本。
     build_repeat_count = max(1, int(build_repeat_count))  # 保证建索引重复次数至少为 1。
     probe_repeat_count = max(1, int(probe_repeat_count))  # 保证 probe 重复次数至少为 1。
     scan_samples: List[float] = []  # 保存每次真实扫描 row group 的耗时样本。
     build_samples: List[float] = []  # 保存每次构建 block 索引的平均耗时样本。
     probe_samples: List[float] = []  # 保存每次 probe 单个 block 索引的平均耗时样本。
+    scan_measurement_time = 0.0
+    build_measurement_time = 0.0
+    probe_measurement_time = 0.0
     for file, row_group_index in sampled_blocks:  # 逐个访问被随机抽中的 row group。
         scan_start = perf_counter()  # 记录本次真实扫描开始时间。
         values = spa._scan_row_group(file, row_group_index, column)  # 真实读取当前 row group 的目标列值。
-        scan_samples.append(perf_counter() - scan_start)  # 保存本次扫描耗时样本。
+        scan_elapsed = perf_counter() - scan_start
+        scan_measurement_time += scan_elapsed
+        scan_samples.append(scan_elapsed)  # 保存本次扫描耗时样本。
         build_start = perf_counter()  # 记录本次建索引测量开始时间。
         block_index = SPABlockIndex()  # 先准备一个占位 block 索引对象，保证循环外一定有值可用。
         for _ in range(build_repeat_count):  # 对同一个真实 row group 的值重复构建若干次索引。
             block_index = SPABlockIndex.from_values(values)  # 用真实扫描得到的值构建 SPA block 索引。
-        build_samples.append((perf_counter() - build_start) / build_repeat_count)  # 保存“单次构建”的平均耗时。
+        build_elapsed = perf_counter() - build_start
+        build_measurement_time += build_elapsed
+        build_samples.append(build_elapsed / build_repeat_count)  # 保存“单次构建”的平均耗时。
         probe_queries = _build_probe_queries(block_index, probe_repeat_count)  # 基于刚构建好的真实 block 索引生成 probe 查询集合。
         probe_start = perf_counter()  # 记录 probe 测量开始时间。
         for probe_kind, low, high in probe_queries:  # 逐个执行 probe 查询，累积真实 CPU 时间。
@@ -132,7 +122,9 @@ def calibrate_spa_costs(  # 通过真实采样 row group 自动标定 SPA 的三
                 block_index.may_match_point(low)  # 执行 point probe。
             else:  # 否则当前查询是 range probe。
                 block_index.may_match_range(low, high)  # 执行 range probe。
-        probe_samples.append((perf_counter() - probe_start) / len(probe_queries))  # 保存“单次 probe”的平均耗时。
+        probe_elapsed = perf_counter() - probe_start
+        probe_measurement_time += probe_elapsed
+        probe_samples.append(probe_elapsed / len(probe_queries))  # 保存“单次 probe”的平均耗时。
     scan_cost, scan_fallback = _resolve_cost(_mean_or_none(scan_samples), fallback_scan_cost)  # 归一化 tscan，并在必要时使用兜底值。
     build_cost, build_fallback = _resolve_cost(_mean_or_none(build_samples), fallback_build_cost)  # 归一化 tbuild，并在必要时使用兜底值。
     probe_cost, probe_fallback = _resolve_cost(_mean_or_none(probe_samples), fallback_probe_cost)  # 归一化 tprobe，并在必要时使用兜底值。
@@ -142,5 +134,8 @@ def calibrate_spa_costs(  # 通过真实采样 row group 自动标定 SPA 的三
         probe_cost=probe_cost,  # 写入最终的 tprobe。
         sampled_blocks=len(sampled_blocks),  # 记录这次真正访问了多少个 row group。
         probe_iterations=probe_repeat_count,  # 记录每个 sampled block 平均做了多少次 probe。
+        scan_measurement_time=scan_measurement_time,
+        build_measurement_time=build_measurement_time,
+        probe_measurement_time=probe_measurement_time,
         used_fallback=scan_fallback or build_fallback or probe_fallback,  # 标记本次是否有任何一项成本使用了兜底值。
     )  # 标定结果构造结束。

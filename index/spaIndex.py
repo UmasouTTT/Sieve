@@ -9,7 +9,6 @@ from __future__ import annotations  # 延迟解析类型注解，减少运行时
 
 from bisect import bisect_left  # 引入二分查找，用于在排序值列表中快速判断范围是否可能命中。
 from dataclasses import dataclass, field  # 引入 dataclass 和 field，用于定义轻量 block 索引。
-import datetime  # 引入日期时间模块，用于把日期列统一转换成可比较数值。
 import os  # 引入路径工具，用于枚举数据目录中的 Parquet 文件。
 import re  # 引入正则模块，用于兼容历史日志里的 "for search a-b" 查询格式。
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple  # 引入类型标注，提高接口可读性。
@@ -18,7 +17,7 @@ from index.index import Index  # 引入项目统一索引基类，保持与其�
 from index.spaceAllocator.spa_budget import BlockKey, SPABudgetAllocator, SPACostModel  # 引入 SPA 预算账本和成本模型。
 
 
-NumericValue = float  # 统一把可索引列值转换为浮点数，方便比较和二分。
+NumericValue = int  # 统一把可索引列值转换为整数，方便比较和二分。
 RangeBounds = Tuple[NumericValue, NumericValue]  # 查询或 row group 边界的二元组类型。
 RowGroupBounds = Optional[RangeBounds]  # row group min/max 可能缺失，因此允许 None。
 
@@ -59,15 +58,11 @@ def parse_spa_workload_queries(workload_file: str) -> List[List[int]]:  # 从 wo
 
 
 def _coerce_scalar(value) -> Optional[NumericValue]:  # 将 PyArrow/Python 标量转换为可比较数值。
-    """把不同来源的标量转成可比较数值。  # None 或无法解析的字符串会返回 None。"""
+    """把不同来源的标量转成整数。  # None 或无法解析的字符串会返回 None。"""
     if hasattr(value, "as_py"):  # PyArrow scalar 通常有 as_py 方法。
         value = value.as_py()  # 转成普通 Python 值，方便后续统一处理。
     if value is None:  # 空值不能参与索引比较。
         return None  # 返回 None 让调用方过滤。
-    if isinstance(value, datetime.datetime):  # 如果是精确到时间的日期时间。
-        return value.timestamp()  # 转成 Unix 时间戳。
-    if isinstance(value, datetime.date):  # 如果是普通日期。
-        return float((value - datetime.date(1970, 1, 1)).days)  # 转成相对 1970-01-01 的天数。
     if isinstance(value, bytes):  # 如果 Parquet 值是 bytes。
         value = value.decode("utf-8")  # 按 UTF-8 解码成字符串。
     if isinstance(value, str):  # 如果值是字符串。
@@ -75,14 +70,22 @@ def _coerce_scalar(value) -> Optional[NumericValue]:  # 将 PyArrow/Python 标�
         if not text:  # 空字符串没有可索引含义。
             return None  # 返回 None 让调用方过滤。
         try:  # 优先尝试把字符串解析成数字。
-            return float(text)  # 数字字符串直接转浮点数。
+            return int(text)  # 数字字符串直接转整数。
         except ValueError:  # 如果不是数字字符串。
-            try:  # 再尝试 ISO 日期格式。
-                parsed_date = datetime.date.fromisoformat(text)  # 解析 YYYY-MM-DD 形式日期。
-            except ValueError:  # 如果也不是日期。
-                return None  # 当前实现不索引无法比较的字符串。
-            return float((parsed_date - datetime.date(1970, 1, 1)).days)  # 日期转天数。
-    return float(value)  # 其他数值类型统一转成 float。
+            return None  # 当前实现不索引无法解析成整数的字符串。
+    return int(value)  # 其他数值类型统一转成 int。
+
+
+def _format_bytes(byte_count: int) -> str:
+    units = ["B", "KiB", "MiB", "GiB", "TiB"]
+    size = float(byte_count)
+    unit_index = 0
+    while size >= 1024 and unit_index < len(units) - 1:
+        size /= 1024
+        unit_index += 1
+    if unit_index == 0:
+        return "{} {}".format(int(size), units[unit_index])
+    return "{:.2f} {}".format(size, units[unit_index])
 
 
 def _normalize_range(data_range: Sequence[object]) -> RangeBounds:  # 归一化查询范围端点。
@@ -111,7 +114,7 @@ class SPABlockIndex:  # 表示一个已被 SPA 投资构建的 row group 级索�
     def from_values(cls, values: Iterable[object]) -> "SPABlockIndex":  # 从原始列值构建 block 索引。
         normalized = sorted(  # 对去重后的可比较值排序，供二分查找使用。
             {  # 使用集合去重，减少索引空间。
-                coerced  # 集合中的元素是已转换成 float 的值。
+                coerced  # 集合中的元素是已转换成 int 的值。
                 for coerced in (_coerce_scalar(value) for value in values)  # 逐个转换原始值。
                 if coerced is not None  # 过滤空值和无法比较的值。
             }  # 去重集合结束。
@@ -120,7 +123,7 @@ class SPABlockIndex:  # 表示一个已被 SPA 投资构建的 row group 级索�
 
     @property  # 将 byte_size 暴露为只读属性。
     def byte_size(self) -> int:  # 估算当前 block 索引占用字节数。
-        return 16 + len(self.values) * 8  # 简单按对象头 16B 加每个 float 8B 估算。
+        return 16 + len(self.values) * 8  # 简单按对象头 16B 加每个 int 8B 估算。
 
     def may_match_range(self, low: NumericValue, high: NumericValue) -> bool:  # 判断范围查询是否可能命中该 block。
         if not self.values:  # 如果 block 没有可索引值。
@@ -324,7 +327,7 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
 
                 block_key = (file, row_group_index)  # 构造 SPA block 标识。
                 block_index = self.indexes[column].get(block_key)  # 查询当前 block 是否已有 SPA 索引。
-                if block_index is not None:  # 如果已有 SPA 索引。
+                if block_index is not None:  # 如果已有 SPA 索引。ff
                     may_match = block_index.may_match_range(low, high)  # 用 block 索引判断谓词是否可能命中。
                     self.allocator.record_probe(column, skipped=not may_match)  # 按 probe 结果更新预算：跳过则 reinvest，未跳过则扣罚。
                     if may_match:  # 如果索引判断可能命中。
@@ -351,7 +354,8 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
 
     def summary(self) -> Dict[str, object]:  # 导出 SPA 当前状态摘要。
         return {  # 返回可打印和可序列化的字典。
-            "indexsize": self.indexsize,  # 当前估算索引空间。
+            "indexsize": _format_bytes(self.indexsize),  # 当前估算索引空间。
+            "indexsize_bytes": self.indexsize,
             "index_count": self.allocator.indexed_block_count(),  # 当前已建 SPA block 索引总数。
             "columns": self.allocator.snapshot(),  # 每列预算、索引数量和统计计数器。
         }  # 摘要字典结束。

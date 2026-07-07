@@ -60,7 +60,7 @@ class SPABudgetAllocatorTest(unittest.TestCase):  # 测试 SPA 预算分配器�
 class SPABlockIndexTest(unittest.TestCase):  # 测试单个 row group 的 SPA block 索引。
     def test_sorted_values_support_point_and_range_probes(self):  # 验证排序去重值支持点查和范围查。
         index = SPABlockIndex.from_values([5, 1, 5, 9, None])  # 从包含重复值和空值的输入构建索引。
-        self.assertEqual(index.values, [1.0, 5.0, 9.0])  # 应过滤 None、去重并排序。
+        self.assertEqual(index.values, [1, 5, 9])  # 应过滤 None、去重并排序。
         self.assertTrue(index.may_match_point(5))  # 点查询 5 应命中。
         self.assertTrue(index.may_match_range(4, 6))  # 范围 [4,6] 应命中 5。
         self.assertFalse(index.may_match_range(6, 8))  # 范围 [6,8] 不应命中任何值。

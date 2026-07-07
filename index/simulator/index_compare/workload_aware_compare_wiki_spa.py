@@ -17,25 +17,25 @@ from workload_aware_compare_spa import compareCurDataset_with_train  # 复用 SP
 if __name__ == "__main__":  # 脚本直接运行时执行 Wikipedia 默认实验。
     directory = "/mydata/bigdata/data/Wikipedia/"  # Wikipedia 数据集目录，与 wiki_qdtree 脚本保持一致。
     column = "pagecount"  # Wikipedia workload 使用 pagecount 列。
-    max_files = 1  # 默认读取前 1 个文件，和非 Maps qdtree 脚本的轻量入口保持一致。
+    max_files = 10  # 默认读取前 10 个文件，和非 Maps qdtree 脚本的轻量入口保持一致。
     file_offset = 0  # 默认从第 0 个文件开始读取。
 
     train_prelogs = [  # 训练 workload 列表。
-        "./prelogs/100GB/uniform/with_predict/train/wiki_uniform_range.workload",  # uniform range 训练 workload。
-        "./prelogs/100GB/uniform/with_predict/train/wiki_uniform_point.workload",  # uniform point 训练 workload。
-        "./prelogs/100GB/cluster/with_predict/train/wiki_workloadAware.workload",  # cluster range 训练 workload。
-        "./prelogs/100GB/cluster/with_predict/train/wiki_workloadAware_point.workload",  # cluster point 训练 workload。
-        "./prelogs/100GB/cluster/mix/with_predict/train/wiki_cluster_mix.workload",  # cluster mix 训练 workload。
-        "./prelogs/100GB/uniform/mix/with_predict/train/wiki_uniform_mix.workload",  # uniform mix 训练 workload。
+        "./prelogs/my_new1/uniform/train/wiki_uniform_range_train.workload",  # uniform range 训练 workload。
+        "./prelogs/my_new1/uniform/train/wiki_uniform_point_train.workload",  # uniform point 训练 workload。
+        "./prelogs/my_new1/cluster/train/wiki_workloadAware_range_train.workload",  # cluster range 训练 workload。
+        "./prelogs/my_new1/cluster/train/wiki_workloadAware_point_train.workload",  # cluster point 训练 workload。
+        "./prelogs/my_new1/mix/train/wiki_cluster_mix_train.workload",  # cluster mix 训练 workload。
+        "./prelogs/my_new1/mix/train/wiki_uniform_mix_train.workload",  # uniform mix 训练 workload。
     ]  # 训练 workload 列表结束。
 
     predict_prelogs = [  # 预测 workload 列表。
-        "./prelogs/100GB/uniform/with_predict/predict/wiki_uniform_range.workload",  # uniform range 测试 workload。
-        "./prelogs/100GB/uniform/with_predict/predict/wiki_uniform_point.workload",  # uniform point 测试 workload。
-        "./prelogs/100GB/cluster/with_predict/predict/wiki_workloadAware.workload",  # cluster range 测试 workload。
-        "./prelogs/100GB/cluster/with_predict/predict/wiki_workloadAware_point.workload",  # cluster point 测试 workload。
-        "./prelogs/100GB/cluster/mix/with_predict/predict/wiki_cluster_mix.workload",  # cluster mix 测试 workload。
-        "./prelogs/100GB/uniform/mix/with_predict/predict/wiki_uniform_mix.workload",  # uniform mix 测试 workload。
+        "./prelogs/my_new1/uniform/test/wiki_uniform_range_test.workload",  # uniform range 测试 workload。
+        "./prelogs/my_new1/uniform/test/wiki_uniform_point_test.workload",  # uniform point 测试 workload。
+        "./prelogs/my_new1/cluster/test/wiki_workloadAware_range_test.workload",  # cluster range 测试 workload。
+        "./prelogs/my_new1/cluster/test/wiki_workloadAware_point_test.workload",  # cluster point 测试 workload。
+        "./prelogs/my_new1/mix/test/wiki_cluster_mix_test.workload",  # cluster mix 测试 workload。
+        "./prelogs/my_new1/mix/test/wiki_uniform_mix_test.workload",  # uniform mix 测试 workload。
     ]  # 预测 workload 列表结束。
 
     for train_prelog, predict_prelog in zip(train_prelogs, predict_prelogs):  # 逐组运行 train/predict 实验。

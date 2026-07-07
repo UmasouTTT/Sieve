@@ -86,11 +86,11 @@ def _apply_calibrated_costs(spa, costs):  # 把自动标定出的成本写回到
 
 
 def resolve_spa_costs(datasetdir, column, spa, max_files=1, file_offset=0) -> SPACalibratedCosts:  # 获取当前数据集窗口对应的 SPA 自动标定成本。
-    """优先复用缓存；若没有缓存，则真实随机采样 row group 进行成本标定。"""
+    """优先复用缓存；若没有缓存，则使用所有 row group 进行成本标定。"""
     cache_key = _calibration_cache_key(datasetdir, column, max_files, file_offset)  # 先生成当前实验窗口的缓存键。
     if cache_key not in SPA_COST_CACHE:  # 如果此前还没有为这组数据做过标定。
         curtime = time.time()  # 记录本次自动标定开始时间。
-        SPA_COST_CACHE[cache_key] = calibrate_spa_costs(  # 真实访问随机数量的 row group 来自动标定三类成本。
+        SPA_COST_CACHE[cache_key] = calibrate_spa_costs(  # 真实访问所有 row group 来自动标定三类成本。
             spa,  # 传入已经加载完元数据的 SPA 对象。
             column,  # 传入需要标定的列名。
             random_seed=CALIBRATION_RANDOM_SEED,  # 使用固定随机种子保证实验可复现。
@@ -102,7 +102,7 @@ def resolve_spa_costs(datasetdir, column, spa, max_files=1, file_offset=0) -> SP
         )  # 自动标定流程结束。
         costs = SPA_COST_CACHE[cache_key]  # 取出刚完成标定的结果。
         print(  # 输出本次真实标定的结果，便于实验日志对照。
-            "spa calibrated costs for dataset {}, column {} are scan_cost={}, build_cost={}, probe_cost={}, sampled_blocks={}, probe_iterations={}, used_fallback={}, calibration time is {} s".format(
+            "spa calibrated costs for dataset {}, column {} are scan_cost={}, build_cost={}, probe_cost={}, sampled_blocks={}, probe_iterations={}, scan_measurement_time={} s, build_measurement_time={} s, probe_measurement_time={} s, used_fallback={}, calibration time is {} s".format(
                 datasetdir,
                 column,
                 costs.scan_cost,
@@ -110,6 +110,9 @@ def resolve_spa_costs(datasetdir, column, spa, max_files=1, file_offset=0) -> SP
                 costs.probe_cost,
                 costs.sampled_blocks,
                 costs.probe_iterations,
+                costs.scan_measurement_time,
+                costs.build_measurement_time,
+                costs.probe_measurement_time,
                 costs.used_fallback,
                 time.time() - curtime,
             )
@@ -117,7 +120,7 @@ def resolve_spa_costs(datasetdir, column, spa, max_files=1, file_offset=0) -> SP
     else:  # 如果此前已经标定过相同的数据窗口和列。
         costs = SPA_COST_CACHE[cache_key]  # 直接复用缓存中的标定结果。
         print(  # 输出缓存命中信息，说明本次没有再次采样磁盘块。
-            "spa reuse calibrated costs for dataset {}, column {} with scan_cost={}, build_cost={}, probe_cost={}, sampled_blocks={}, probe_iterations={}, used_fallback={}".format(
+            "spa reuse calibrated costs for dataset {}, column {} with scan_cost={}, build_cost={}, probe_cost={}, sampled_blocks={}, probe_iterations={}, scan_measurement_time={} s, build_measurement_time={} s, probe_measurement_time={} s, used_fallback={}".format(
                 datasetdir,
                 column,
                 costs.scan_cost,
@@ -125,6 +128,9 @@ def resolve_spa_costs(datasetdir, column, spa, max_files=1, file_offset=0) -> SP
                 costs.probe_cost,
                 costs.sampled_blocks,
                 costs.probe_iterations,
+                costs.scan_measurement_time,
+                costs.build_measurement_time,
+                costs.probe_measurement_time,
                 costs.used_fallback,
             )
         )

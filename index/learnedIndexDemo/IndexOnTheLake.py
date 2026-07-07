@@ -3,8 +3,6 @@ import math
 import time
 from time import sleep
 
-from sqlalchemy.sql.operators import truediv
-
 from param import *
 import pyarrow.parquet as pp
 import os
@@ -23,15 +21,20 @@ from collections import OrderedDict
 
 
 class RootLakeIndex:
-    def __init__(self, directory, columns):
+    def __init__(self, directory, columns, max_files=None, file_offset=0):
         self.directory = directory
         self.columns = columns
+        self.max_files = None if max_files is None else int(max_files)
+        self.file_offset = int(file_offset)
         self.lakeindexs = {column: {} for column in self.columns}
         self.init()
 
     def init(self):
         self.directory = self.directory if self.directory.endswith("/") else self.directory + "/"
-        files = os.listdir(self.directory)
+        files = sorted(os.listdir(self.directory))
+        files = files[self.file_offset:]
+        if self.max_files is not None:
+            files = files[:self.max_files]
         files = [self.directory + _ for _ in files]
         for column in self.columns:
             for file in files:
