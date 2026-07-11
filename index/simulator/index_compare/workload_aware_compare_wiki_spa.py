@@ -11,7 +11,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))  # 获取当前 index_co
 if SCRIPT_DIR not in sys.path:  # 避免重复插入同目录路径。
     sys.path.insert(0, SCRIPT_DIR)  # 加入同目录，方便导入通用 SPA compare 模块。
 
-from workload_aware_compare_spa import compareCurDataset_with_train  # 复用 SPA 的通用 train/predict 评测函数。
+from workload_aware_compare_spa import run_workloads_in_parallel  # 复用 SPA 的通用 train/predict 并行评测函数。
 
 
 if __name__ == "__main__":  # 脚本直接运行时执行 Wikipedia 默认实验。
@@ -38,6 +38,12 @@ if __name__ == "__main__":  # 脚本直接运行时执行 Wikipedia 默认实验
         "./prelogs/my_new1/mix/test/wiki_uniform_mix_test.workload",  # uniform mix 测试 workload。
     ]  # 预测 workload 列表结束。
 
-    for train_prelog, predict_prelog in zip(train_prelogs, predict_prelogs):  # 逐组运行 train/predict 实验。
-        print("\ntest on prelog {}".format(train_prelog))  # 输出当前训练 workload。
-        compareCurDataset_with_train(directory, column, train_prelog, predict_prelog, max_files=max_files, file_offset=file_offset)  # 预热并评测当前 workload。
+    run_workloads_in_parallel(
+        directory,
+        column,
+        train_prelogs,
+        predict_prelogs,
+        max_files=max_files,
+        file_offset=file_offset,
+        dataset_name="wiki_spa",
+    )

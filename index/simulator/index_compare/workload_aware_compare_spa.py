@@ -4,8 +4,11 @@
 """
 
 import os  # 导入 os，用于解析项目根目录和 workload 相对路径。
+import pickle
 import sys  # 导入 sys，用于把项目根目录加入模块搜索路径。
 import time  # 导入 time，用于统计初始化、warmup 和查询耗时。
+from contextlib import redirect_stderr, redirect_stdout
+from multiprocessing import Process
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))  # 定位 Sieve_Space_Allocation 项目根目录。
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))  # 保存当前 index_compare 脚本目录。
@@ -27,6 +30,15 @@ def resolve_prelog_path(prelog):  # 把 workload 路径解析成绝对路径。
     if os.path.isabs(prelog):  # 如果调用方已经传入绝对路径。
         return prelog  # 直接返回原路径。
     return os.path.abspath(os.path.join(SCRIPT_DIR, prelog))  # 相对路径按 index_compare 目录解析。
+
+
+def workload_name(prelog):
+    return os.path.splitext(os.path.basename(prelog))[0]
+
+
+def resolve_run_dir(dataset_name, train_prelog, run_root=None):
+    base_dir = run_root if run_root is not None else os.path.join(SCRIPT_DIR, "spa_parallel_outputs")
+    return os.path.join(base_dir, dataset_name, workload_name(train_prelog))
 
 
 def optional_limit(value):  # 将命令行资源限制值转换为 None 或非负整数。
@@ -137,7 +149,7 @@ def resolve_spa_costs(datasetdir, column, spa, max_files=1, file_offset=0) -> SP
     return costs  # 返回最终要应用到 SPA 成本模型里的成本参数。
 
 
-def replay_workload(spa, prelog, column, datasetdir=None, emit_segments=False):  # 重放 workload 并统计 SPA 指标。
+def replay_workload(spa, prelog, column, datasetdir=None, emit_segments=False, readonly=False):  # 重放 workload 并统计 SPA 指标。
     """重放 workload，返回整体平均查询时间和平均访问 row group 数。"""
     total_blocks = 0  # 累计所有查询访问的 row group 数。
     total_time = 0  # 累计所有查询耗时。
@@ -160,7 +172,7 @@ def replay_workload(spa, prelog, column, datasetdir=None, emit_segments=False): 
             if searchrange is None:  # 如果不是 range/point 查询。
                 continue  # 跳过非查询行。
             curtime = time.time()  # 记录查询开始时间。
-            spa_ans = spa.range_search(searchrange, column)  # 执行 SPA 查询，同时继续在线更新预算和索引。
+            spa_ans = spa.range_search_readonly(searchrange, column) if readonly else spa.range_search(searchrange, column)  # 执行 SPA 查询。
             elapsed = time.time() - curtime  # 计算本次查询耗时。
             result_size = len(spa_ans)  # 统计本次查询需要访问的 row group 数。
             total_blocks += result_size  # 累加整体访问 row group 数。
@@ -183,7 +195,7 @@ def evaluate_performance(spa, prelog, column):  # 对外提供整体评测函数
 
 def evaluate_performance_by_selectivity(spa, prelog, column, datasetdir):  # 对外提供按 selectivity 分段输出的评测函数。
     """按 selectivity 分段输出 SPA 指标，并返回整体平均指标。"""
-    return replay_workload(spa, prelog, column, datasetdir=datasetdir)  # 打开分段输出。
+    return replay_workload(spa, prelog, column, datasetdir=datasetdir, readonly=True)  # 打开分段输出。
 
 
 def build_spa(datasetdir, column, max_files=1, file_offset=0):  # 按全局 args 创建 SPA 适配器。
@@ -215,7 +227,20 @@ def build_spa(datasetdir, column, max_files=1, file_offset=0):  # 按全局 args
     return spa  # 返回初始化后的 SPA 对象。
 
 
-def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelog, max_files=1, file_offset=0):  # 用 train/predict 拆分方式评测 SPA。
+def _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa_index_dump_file, spa_index_dump_size, spa):
+    summary_file = os.path.join(run_dir, "spa_index_size.txt")
+    with open(summary_file, "w", encoding="UTF-8") as output:
+        output.write("dataset={}\n".format(datasetdir))
+        output.write("column={}\n".format(column))
+        output.write("train_prelog={}\n".format(train_prelog))
+        output.write("predict_prelog={}\n".format(predict_prelog))
+        output.write("estimated_index_bytes={}\n".format(spa.indexsize))
+        output.write("pickle_dumped_index_file_bytes={}\n".format(spa_index_dump_size))
+        output.write("dump_file={}\n".format(spa_index_dump_file))
+        output.write("summary={}\n".format(spa.summary()))
+
+
+def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelog, max_files=1, file_offset=0, run_dir=None):
     """用 train workload 预热 SPA，再用 predict workload 评测。"""
     train_prelog = resolve_prelog_path(train_prelog)  # 将训练 workload 转成绝对路径。
     predict_prelog = resolve_prelog_path(predict_prelog)  # 将预测 workload 转成绝对路径。
@@ -223,6 +248,21 @@ def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelo
     curtime = time.time()  # 记录 warmup 开始时间。
     spa.warmup_from_workload(train_prelog, column)  # 回放训练 workload，让 SPA 积累预算并构建部分索引。
     print("spa train warmup time is {} s".format(time.time() - curtime))  # 输出训练预热耗时。
+    if run_dir is not None:
+        os.makedirs(run_dir, exist_ok=True)
+        spa_index_dump_file = os.path.join(run_dir, "spa_indexes.pkl")
+    else:
+        spa_index_dump_file = os.path.join(SCRIPT_DIR, "spa_indexes.pkl")
+    with open(spa_index_dump_file, "wb") as output:
+        pickle.dump(spa.indexes, output)
+    spa_index_dump_size = os.path.getsize(spa_index_dump_file)
+    print(
+        "spa estimated index bytes is {}, pickle dumped index file bytes is {}, dump file is {}".format(
+            spa.indexsize, spa_index_dump_size, spa_index_dump_file
+        )
+    )
+    if run_dir is not None:
+        _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa_index_dump_file, spa_index_dump_size, spa)
     print("spa summary after train is {}".format(spa.summary()))  # 输出训练后的预算和索引状态。
     spa_search_time, spa_blocks = evaluate_performance_by_selectivity(spa, predict_prelog, column, datasetdir)  # 在预测 workload 上评测 SPA。
     total_blocks = spa_total_row_groups(spa, column)  # 统计总 row group 数。
@@ -235,7 +275,7 @@ def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelo
     return spa  # 返回 SPA 对象，便于交互式调试。
 
 
-def compareCurDataset(datasetdir, column, prelogfile, max_files=1, file_offset=0):  # 用同一份 prelog 预热并评测 SPA。
+def compareCurDataset(datasetdir, column, prelogfile, max_files=1, file_offset=0, run_dir=None):
     """用同一份 prelog 运行 SPA 在线自适应评测。"""
     prelogfile = resolve_prelog_path(prelogfile)  # 将 workload 转成绝对路径。
     spa = build_spa(datasetdir, column, max_files=max_files, file_offset=file_offset)  # 创建并初始化 SPA。
@@ -246,3 +286,68 @@ def compareCurDataset(datasetdir, column, prelogfile, max_files=1, file_offset=0
         )
     )  # 输出整体指标。
     return spa  # 返回 SPA 对象。
+
+
+def _run_workload_to_log(datasetdir, column, train_prelog, predict_prelog, max_files, file_offset, run_dir):
+    os.makedirs(run_dir, exist_ok=True)
+    log_file = os.path.join(run_dir, "run.log")
+    with open(log_file, "w", encoding="UTF-8") as log:
+        with redirect_stdout(log), redirect_stderr(log):
+            print("test on prelog {}".format(train_prelog), flush=True)
+            print("predict prelog {}".format(predict_prelog), flush=True)
+            compareCurDataset_with_train(
+                datasetdir,
+                column,
+                train_prelog,
+                predict_prelog,
+                max_files=max_files,
+                file_offset=file_offset,
+                run_dir=run_dir,
+            )
+
+
+def run_workloads_in_parallel(datasetdir, column, train_prelogs, predict_prelogs, max_files=1, file_offset=0, run_root=None, dataset_name=None):
+    dataset_name = dataset_name or workload_name(datasetdir.rstrip("/"))
+    base_dir = run_root if run_root is not None else os.path.join(SCRIPT_DIR, "spa_parallel_outputs")
+    os.makedirs(base_dir, exist_ok=True)
+    processes = []
+    for train_prelog, predict_prelog in zip(train_prelogs, predict_prelogs):
+        run_dir = resolve_run_dir(dataset_name, train_prelog, base_dir)
+        process = Process(target=_run_workload_to_log, args=(datasetdir, column, train_prelog, predict_prelog, max_files, file_offset, run_dir))
+        process.start()
+        processes.append((process, train_prelog, run_dir))
+        print("started prelog {}, run dir {}".format(train_prelog, run_dir), flush=True)
+    failed = False
+    for process, train_prelog, run_dir in processes:
+        process.join()
+        print("finished prelog {}, exit code {}, run dir {}".format(train_prelog, process.exitcode, run_dir), flush=True)
+        if process.exitcode != 0:
+            failed = True
+    if failed:
+        sys.exit(1)
+
+
+def run_dataset_configs_in_parallel(dataset_configs, run_root=None):
+    base_dir = run_root if run_root is not None else os.path.join(SCRIPT_DIR, "spa_parallel_outputs")
+    os.makedirs(base_dir, exist_ok=True)
+    processes = []
+    for config in dataset_configs:
+        dataset_name = config["dataset_name"]
+        datasetdir = config["datasetdir"]
+        column = config["column"]
+        max_files = config.get("max_files", 1)
+        file_offset = config.get("file_offset", 0)
+        for train_prelog, predict_prelog in zip(config["train_prelogs"], config["predict_prelogs"]):
+            run_dir = resolve_run_dir(dataset_name, train_prelog, base_dir)
+            process = Process(target=_run_workload_to_log, args=(datasetdir, column, train_prelog, predict_prelog, max_files, file_offset, run_dir))
+            process.start()
+            processes.append((process, dataset_name, train_prelog, run_dir))
+            print("started dataset {}, prelog {}, run dir {}".format(dataset_name, train_prelog, run_dir), flush=True)
+    failed = False
+    for process, dataset_name, train_prelog, run_dir in processes:
+        process.join()
+        print("finished dataset {}, prelog {}, exit code {}, run dir {}".format(dataset_name, train_prelog, process.exitcode, run_dir), flush=True)
+        if process.exitcode != 0:
+            failed = True
+    if failed:
+        sys.exit(1)

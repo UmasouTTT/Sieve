@@ -344,6 +344,27 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
                     self._install_index(column, block_key, values)  # 为该 row group 构建 SPA 部分索引。
         return rowgroups  # 返回本次查询需要访问的 row group 集合。
 
+    def range_search_readonly(self, data_range, column):
+        if column not in self.columns:
+            return set()
+        self._ensure_metadata(column)
+        low, high = _normalize_range(data_range)
+        rowgroups: Set[str] = set()
+        for file, bounds_by_row_group in self.row_group_bounds[column].items():
+            for row_group_index, bounds in enumerate(bounds_by_row_group):
+                if not _range_overlaps(bounds, low, high):
+                    continue
+
+                block_key = (file, row_group_index)
+                block_index = self.indexes[column].get(block_key)
+                if block_index is not None:
+                    if block_index.may_match_range(low, high):
+                        rowgroups.add("{}-{}".format(file, row_group_index))
+                    continue
+
+                rowgroups.add("{}-{}".format(file, row_group_index))
+        return rowgroups
+
     def point_search(self, value, column):  # 执行点查询。
         return self.range_search([value, value], column)  # 点查询复用左右端点相同的范围查询。
 
