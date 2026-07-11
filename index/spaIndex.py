@@ -8,8 +8,10 @@ range_search/point_search 会观察扫描结果、更新每列预算，并为当
 from __future__ import annotations  # 延迟解析类型注解，减少运行时导入压力。
 
 from bisect import bisect_left  # 引入二分查找，用于在排序值列表中快速判断范围是否可能命中。
+import copy  # 复制预算账本和随机状态，用于离线 warmup 的无副作用规划。
 from dataclasses import dataclass, field  # 引入 dataclass 和 field，用于定义轻量 block 索引。
 import os  # 引入路径工具，用于枚举数据目录中的 Parquet 文件。
+import pickle  # 将最终索引写入文件，以文件实际字节数作为对外索引大小。
 import re  # 引入正则模块，用于兼容历史日志里的 "for search a-b" 查询格式。
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple  # 引入类型标注，提高接口可读性。
 
@@ -20,6 +22,7 @@ from index.spaceAllocator.spa_budget import BlockKey, SPABudgetAllocator, SPACos
 NumericValue = int  # 统一把可索引列值转换为整数，方便比较和二分。
 RangeBounds = Tuple[NumericValue, NumericValue]  # 查询或 row group 边界的二元组类型。
 RowGroupBounds = Optional[RangeBounds]  # row group min/max 可能缺失，因此允许 None。
+IndexKey = Tuple[str, BlockKey]  # 全局索引标识：(列名, block 标识)。
 
 
 def _parse_int_token(value: str) -> int:  # 解析 workload 中的整数 token。
@@ -123,7 +126,11 @@ class SPABlockIndex:  # 表示一个已被 SPA 投资构建的 row group 级索�
 
     @property  # 将 byte_size 暴露为只读属性。
     def byte_size(self) -> int:  # 估算当前 block 索引占用字节数。
-        return 16 + len(self.values) * 8  # 简单按对象头 16B 加每个 int 8B 估算。
+        return self.estimate_byte_size(len(self.values))  # 使用与 warmup 规划一致的空间估算公式。
+
+    @staticmethod
+    def estimate_byte_size(distinct_value_count: int) -> int:
+        return 16 + int(distinct_value_count) * 8
 
     def may_match_range(self, low: NumericValue, high: NumericValue) -> bool:  # 判断范围查询是否可能命中该 block。
         if not self.values:  # 如果 block 没有可索引值。
@@ -136,6 +143,25 @@ class SPABlockIndex:  # 表示一个已被 SPA 投资构建的 row group 级索�
         if point is None:  # 如果点值无法转换。
             return False  # 保守返回不命中。
         return self.may_match_range(point, point)  # 点查询复用单点范围查询判断。
+
+
+@dataclass(frozen=True)
+class _SPAWarmupBlockStats:
+    match_mask: int
+    access_count: int
+    no_match_count: int
+    distinct_value_count: int
+    index_byte_size: int
+
+    def matched(self, query_index: int) -> bool:
+        return bool(self.match_mask & (1 << query_index))
+
+
+@dataclass(frozen=True)
+class _SPAWarmupPlan:
+    allocator: SPABudgetAllocator
+    index_byte_size: int
+    new_blocks: Set[BlockKey]
 
 
 class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
@@ -193,11 +219,17 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
             column: {} for column in columns  # 每列对应 file -> row group bounds 列表。
         }  # row group 元数据字典结束。
         self.files: List[str] = []  # 保存实际参与实验的 Parquet 文件路径列表。
-        self.indexsize = 0  # 保存当前 SPA 索引估算空间大小。
+        self._resource_index_bytes = 0  # 仅用于构建期间执行 max_index_bytes 资源约束。
+        self.indexsize: Optional[int] = None  # 保存最近一次落盘索引文件的实际字节数。
+        self.index_file: Optional[str] = None  # 保存 indexsize 对应的索引文件路径。
 
     def _log(self, message: str) -> None:  # 内部进度输出函数。
         if self.print_progress:  # 只有打开进度开关才打印。
             print(message, flush=True)  # 立即输出并刷新，方便长实验观察进度。
+
+    def _invalidate_persisted_size(self) -> None:
+        self.indexsize = None
+        self.index_file = None
 
     def _list_files(self) -> List[str]:  # 枚举数据目录中的文件。
         files = sorted(os.listdir(self.directory))  # 排序目录项，保证实验结果可复现。
@@ -284,7 +316,8 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
             return False  # 如果预算不足或索引已存在，则不安装。
         block_index = SPABlockIndex.from_values(values)  # 从当前 row group 的列值构建排序去重索引。
         self.indexes[column][block_key] = block_index  # 保存索引内容。
-        self.indexsize += block_index.byte_size  # 累加估算索引空间。
+        self._resource_index_bytes += block_index.byte_size  # 累加内部资源记账空间。
+        self._invalidate_persisted_size()  # 索引内容变化后，旧落盘文件大小不再有效。
         self._maybe_deconstruct()  # 检查是否超过数量或空间限制，必要时随机拆除索引。
         return True  # 返回安装成功。
 
@@ -292,7 +325,8 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
         block_index = self.indexes.get(column, {}).pop(block_key, None)  # 从索引内容映射中移除目标索引。
         if block_index is None:  # 如果索引内容不存在。
             return False  # 返回删除失败。
-        self.indexsize -= block_index.byte_size  # 扣减估算索引空间。
+        self._resource_index_bytes -= block_index.byte_size  # 扣减内部资源记账空间。
+        self._invalidate_persisted_size()  # 索引内容变化后，旧落盘文件大小不再有效。
         self.allocator.drop_index(column, block_key)  # 同步更新预算账本里的已建索引集合。
         return True  # 返回删除成功。
 
@@ -304,7 +338,7 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
                 and self.allocator.indexed_block_count() > self.max_index_count  # 当前索引数量超过上限则为 True。
             )  # 数量超限判断结束。
             over_bytes = (  # 判断索引空间是否超过上限。
-                self.max_index_bytes is not None and self.indexsize > self.max_index_bytes  # 设置上限且当前估算空间超限。
+                self.max_index_bytes is not None and self._resource_index_bytes > self.max_index_bytes  # 设置上限且内部资源记账超限。
             )  # 空间超限判断结束。
             if not over_count and not over_bytes:  # 如果两个限制都满足。
                 return  # 无需拆除，退出循环。
@@ -368,15 +402,266 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
     def point_search(self, value, column):  # 执行点查询。
         return self.range_search([value, value], column)  # 点查询复用左右端点相同的范围查询。
 
+    @staticmethod
+    def _warmup_query_ids_for_bounds(
+        bounds: RowGroupBounds, queries: Sequence[RangeBounds]
+    ) -> List[int]:
+        return [
+            query_index
+            for query_index, (low, high) in enumerate(queries)
+            if _range_overlaps(bounds, low, high)
+        ]
+
+    @staticmethod
+    def _warmup_match_mask_from_values(
+        values: Iterable[object],
+        queries: Sequence[RangeBounds],
+        query_ids: Sequence[int],
+    ) -> Tuple[int, int]:
+        # 该排序列表只用于当前块的命中统计，函数返回前即释放，不会创建或暂存 SPABlockIndex。
+        distinct_values = sorted(
+            {
+                coerced
+                for coerced in (_coerce_scalar(value) for value in values)
+                if coerced is not None
+            }
+        )
+        match_mask = 0
+        for query_index in query_ids:
+            low, high = queries[query_index]
+            position = bisect_left(distinct_values, low)
+            if position < len(distinct_values) and distinct_values[position] <= high:
+                match_mask |= 1 << query_index
+        return match_mask, len(distinct_values)
+
+    @staticmethod
+    def _warmup_match_mask_from_index(
+        block_index: SPABlockIndex,
+        queries: Sequence[RangeBounds],
+        query_ids: Sequence[int],
+    ) -> int:
+        match_mask = 0
+        for query_index in query_ids:
+            low, high = queries[query_index]
+            if block_index.may_match_range(low, high):
+                match_mask |= 1 << query_index
+        return match_mask
+
+    def _analyze_warmup_workload(
+        self, queries: Sequence[RangeBounds], column: str
+    ) -> Dict[BlockKey, _SPAWarmupBlockStats]:
+        block_stats: Dict[BlockKey, _SPAWarmupBlockStats] = {}
+        for file, bounds_by_row_group in self.row_group_bounds[column].items():
+            for row_group_index, bounds in enumerate(bounds_by_row_group):
+                query_ids = self._warmup_query_ids_for_bounds(bounds, queries)
+                if not query_ids:
+                    continue
+
+                block_key = (file, row_group_index)
+                block_index = self.indexes[column].get(block_key)
+                if block_index is None:
+                    values = self._scan_row_group(file, row_group_index, column)
+                    match_mask, distinct_value_count = self._warmup_match_mask_from_values(
+                        values, queries, query_ids
+                    )
+                else:
+                    match_mask = self._warmup_match_mask_from_index(
+                        block_index, queries, query_ids
+                    )
+                    distinct_value_count = len(block_index.values)
+
+                matched_count = sum(
+                    1 for query_index in query_ids if match_mask & (1 << query_index)
+                )
+                block_stats[block_key] = _SPAWarmupBlockStats(
+                    match_mask=match_mask,
+                    access_count=len(query_ids),
+                    no_match_count=len(query_ids) - matched_count,
+                    distinct_value_count=distinct_value_count,
+                    index_byte_size=SPABlockIndex.estimate_byte_size(distinct_value_count),
+                )
+        return block_stats
+
+    def _warmup_current_index_sizes(self) -> Dict[IndexKey, int]:
+        index_sizes: Dict[IndexKey, int] = {}
+        for indexed_column, indexed_blocks in self.allocator.indexed_blocks.items():
+            actual_blocks = set(self.indexes.get(indexed_column, {}))
+            if actual_blocks != set(indexed_blocks):
+                raise RuntimeError(
+                    "SPA allocator and index contents disagree for column {}".format(
+                        indexed_column
+                    )
+                )
+            for block_key in indexed_blocks:
+                index_sizes[(indexed_column, block_key)] = self.indexes[indexed_column][
+                    block_key
+                ].byte_size
+        if sum(index_sizes.values()) != self._resource_index_bytes:
+            raise RuntimeError("SPA resource byte accounting does not match installed indexes")
+        return index_sizes
+
+    def _warmup_apply_deconstruction(
+        self,
+        allocator: SPABudgetAllocator,
+        index_sizes: Dict[IndexKey, int],
+        index_byte_size: int,
+    ) -> int:
+        while True:
+            over_count = (
+                self.max_index_count is not None
+                and allocator.indexed_block_count() > self.max_index_count
+            )
+            over_bytes = (
+                self.max_index_bytes is not None
+                and index_byte_size > self.max_index_bytes
+            )
+            if not over_count and not over_bytes:
+                return index_byte_size
+
+            candidate = allocator.choose_random_index()
+            if candidate is None:
+                return index_byte_size
+            candidate_size = index_sizes.pop(candidate, None)
+            if candidate_size is None:
+                raise RuntimeError("missing planned SPA index size for {}".format(candidate))
+            allocator.drop_index(candidate[0], candidate[1])
+            index_byte_size -= candidate_size
+
+    def _plan_warmup_workload(
+        self,
+        queries: Sequence[RangeBounds],
+        column: str,
+        block_stats: Dict[BlockKey, _SPAWarmupBlockStats],
+    ) -> _SPAWarmupPlan:
+        allocator = copy.deepcopy(self.allocator)
+        index_sizes = self._warmup_current_index_sizes()
+        index_byte_size = self._resource_index_bytes
+
+        for query_index, (low, high) in enumerate(queries):
+            for file, bounds_by_row_group in self.row_group_bounds[column].items():
+                for row_group_index, bounds in enumerate(bounds_by_row_group):
+                    if not _range_overlaps(bounds, low, high):
+                        continue
+
+                    block_key = (file, row_group_index)
+                    stats = block_stats[block_key]
+                    matched = stats.matched(query_index)
+                    if block_key in allocator.indexed_blocks[column]:
+                        allocator.record_probe(column, skipped=not matched)
+                        continue
+
+                    allocator.record_unindexed_scan(column, matched=matched)
+                    if matched or not allocator.can_build(column):
+                        continue
+                    if not allocator.build_index(column, block_key):
+                        continue
+
+                    index_sizes[(column, block_key)] = stats.index_byte_size
+                    index_byte_size += stats.index_byte_size
+                    index_byte_size = self._warmup_apply_deconstruction(
+                        allocator, index_sizes, index_byte_size
+                    )
+
+        if sum(index_sizes.values()) != index_byte_size:
+            raise RuntimeError("planned SPA indexsize does not match planned indexes")
+        current_blocks = set(self.indexes[column])
+        final_blocks = set(allocator.indexed_blocks[column])
+        return _SPAWarmupPlan(
+            allocator=allocator,
+            index_byte_size=index_byte_size,
+            new_blocks=final_blocks - current_blocks,
+        )
+
+    def _materialize_warmup_plan(
+        self,
+        column: str,
+        block_stats: Dict[BlockKey, _SPAWarmupBlockStats],
+        plan: _SPAWarmupPlan,
+    ) -> None:
+        materialized: Dict[BlockKey, SPABlockIndex] = {}
+        remaining_blocks = set(plan.new_blocks)
+        for file, bounds_by_row_group in self.row_group_bounds[column].items():
+            for row_group_index in range(len(bounds_by_row_group)):
+                block_key = (file, row_group_index)
+                if block_key not in remaining_blocks:
+                    continue
+                values = self._scan_row_group(file, row_group_index, column)
+                block_index = SPABlockIndex.from_values(values)
+                expected_size = block_stats[block_key].index_byte_size
+                if block_index.byte_size != expected_size:
+                    raise RuntimeError(
+                        "SPA row group changed between warmup passes: {}".format(block_key)
+                    )
+                materialized[block_key] = block_index
+                remaining_blocks.remove(block_key)
+        if remaining_blocks:
+            raise RuntimeError(
+                "planned SPA blocks are missing from metadata: {}".format(
+                    sorted(remaining_blocks)
+                )
+            )
+
+        final_indexes: Dict[str, Dict[BlockKey, SPABlockIndex]] = {}
+        for indexed_column, final_blocks in plan.allocator.indexed_blocks.items():
+            current_indexes = self.indexes.get(indexed_column, {})
+            column_indexes: Dict[BlockKey, SPABlockIndex] = {}
+            for block_key in final_blocks:
+                if block_key in current_indexes:
+                    column_indexes[block_key] = current_indexes[block_key]
+                elif indexed_column == column and block_key in materialized:
+                    column_indexes[block_key] = materialized[block_key]
+                else:
+                    raise RuntimeError(
+                        "planned SPA index has no materialized contents: {}".format(
+                            (indexed_column, block_key)
+                        )
+                    )
+            final_indexes[indexed_column] = column_indexes
+
+        actual_index_byte_size = sum(
+            block_index.byte_size
+            for column_indexes in final_indexes.values()
+            for block_index in column_indexes.values()
+        )
+        if actual_index_byte_size != plan.index_byte_size:
+            raise RuntimeError("materialized SPA indexsize does not match warmup plan")
+
+        self.indexes = final_indexes
+        self.allocator = plan.allocator
+        self._resource_index_bytes = actual_index_byte_size
+        self._invalidate_persisted_size()
+
     def warmup_from_workload(self, workload_file: str, column: str) -> None:  # 用 workload 文件预热 SPA。
-        """回放 workload，让 SPA 累积预算并构建索引。  # 用于生成脚本或离线复现实验。"""
-        for query in parse_spa_workload_queries(workload_file):  # 逐个读取 workload 中的查询。
-            self.range_search(query, column)  # 执行查询并触发预算更新和自适应建索引。
+        """用两遍批量流程统计 workload、规划预算并物化最终索引。"""
+        if column not in self.columns:
+            return
+        queries = [
+            _normalize_range(query) for query in parse_spa_workload_queries(workload_file)
+        ]
+        if not queries:
+            return
+
+        self._ensure_metadata(column)
+        block_stats = self._analyze_warmup_workload(queries, column)
+        plan = self._plan_warmup_workload(queries, column, block_stats)
+        self._materialize_warmup_plan(column, block_stats, plan)
+
+    def save_indexes(self, output_file: str) -> int:
+        output_path = os.path.abspath(output_file)
+        output_directory = os.path.dirname(output_path)
+        if output_directory:
+            os.makedirs(output_directory, exist_ok=True)
+        with open(output_path, "wb") as output:
+            pickle.dump(self.indexes, output)
+        self.index_file = output_path
+        self.indexsize = os.path.getsize(output_path)
+        return self.indexsize
 
     def summary(self) -> Dict[str, object]:  # 导出 SPA 当前状态摘要。
         return {  # 返回可打印和可序列化的字典。
-            "indexsize": _format_bytes(self.indexsize),  # 当前估算索引空间。
+            "indexsize": None if self.indexsize is None else _format_bytes(self.indexsize),
             "indexsize_bytes": self.indexsize,
+            "index_file": self.index_file,
             "index_count": self.allocator.indexed_block_count(),  # 当前已建 SPA block 索引总数。
             "columns": self.allocator.snapshot(),  # 每列预算、索引数量和统计计数器。
         }  # 摘要字典结束。

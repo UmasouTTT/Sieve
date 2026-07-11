@@ -83,7 +83,7 @@ row-group min/max metadata and builds partial row-group indexes during queries a
 to the per-column economic budget `bc`.
 
 ```python
-from index.spaIndex import RootSPAIndex, parse_spa_workload_queries
+from index.spaIndex import RootSPAIndex
 
 spa = RootSPAIndex(
     datasetdir,
@@ -95,12 +95,22 @@ spa = RootSPAIndex(
     probe_cost=0.01,
 )
 spa.generateIndexes()
-
-for query in parse_spa_workload_queries(prelogfile):
-    spa.range_search(query, column)
+spa.warmup_from_workload(prelogfile, column)
 
 print(spa.summary())
 ```
+
+`warmup_from_workload` treats the training workload as one offline planning unit. Its first
+pass reads each relevant unindexed row group once and records predicate matches, budget
+events, benefits, and estimated index sizes without creating indexes. After an in-memory
+replay selects the final index set, the second pass reads only those selected row groups and
+materializes their indexes. A relevant row group is therefore read at most twice during
+warmup, independent of the number of workload queries.
+
+SPA reports index size only after `save_indexes(path)` persists the index. The reported
+`indexsize_bytes` is the physical file size returned by `os.path.getsize(path)`, not an
+in-memory estimate. Any later index construction or deconstruction invalidates that value
+until the indexes are saved again.
 
 The corresponding CLI defaults are available in `param.py` as `--spa_deposit_factor`,
 `--spa_reinvest_factor`, `--spa_scan_cost`, `--spa_build_cost`, `--spa_probe_cost`,

@@ -4,7 +4,6 @@
 """
 
 import os  # 导入 os，用于解析项目根目录和 workload 相对路径。
-import pickle
 import sys  # 导入 sys，用于把项目根目录加入模块搜索路径。
 import time  # 导入 time，用于统计初始化、warmup 和查询耗时。
 from contextlib import redirect_stderr, redirect_stdout
@@ -227,15 +226,14 @@ def build_spa(datasetdir, column, max_files=1, file_offset=0):  # 按全局 args
     return spa  # 返回初始化后的 SPA 对象。
 
 
-def _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa_index_dump_file, spa_index_dump_size, spa):
+def _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa_index_dump_file, spa):
     summary_file = os.path.join(run_dir, "spa_index_size.txt")
     with open(summary_file, "w", encoding="UTF-8") as output:
         output.write("dataset={}\n".format(datasetdir))
         output.write("column={}\n".format(column))
         output.write("train_prelog={}\n".format(train_prelog))
         output.write("predict_prelog={}\n".format(predict_prelog))
-        output.write("estimated_index_bytes={}\n".format(spa.indexsize))
-        output.write("pickle_dumped_index_file_bytes={}\n".format(spa_index_dump_size))
+        output.write("index_file_bytes={}\n".format(spa.indexsize))
         output.write("dump_file={}\n".format(spa_index_dump_file))
         output.write("summary={}\n".format(spa.summary()))
 
@@ -246,23 +244,21 @@ def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelo
     predict_prelog = resolve_prelog_path(predict_prelog)  # 将预测 workload 转成绝对路径。
     spa = build_spa(datasetdir, column, max_files=max_files, file_offset=file_offset)  # 创建并初始化 SPA。
     curtime = time.time()  # 记录 warmup 开始时间。
-    spa.warmup_from_workload(train_prelog, column)  # 回放训练 workload，让 SPA 积累预算并构建部分索引。
+    spa.warmup_from_workload(train_prelog, column)  # 两遍分析训练 workload，并只物化最终选中的索引。
     print("spa train warmup time is {} s".format(time.time() - curtime))  # 输出训练预热耗时。
     if run_dir is not None:
         os.makedirs(run_dir, exist_ok=True)
         spa_index_dump_file = os.path.join(run_dir, "spa_indexes.pkl")
     else:
         spa_index_dump_file = os.path.join(SCRIPT_DIR, "spa_indexes.pkl")
-    with open(spa_index_dump_file, "wb") as output:
-        pickle.dump(spa.indexes, output)
-    spa_index_dump_size = os.path.getsize(spa_index_dump_file)
+    spa_index_dump_size = spa.save_indexes(spa_index_dump_file)
     print(
-        "spa estimated index bytes is {}, pickle dumped index file bytes is {}, dump file is {}".format(
-            spa.indexsize, spa_index_dump_size, spa_index_dump_file
+        "spa index file bytes is {}, dump file is {}".format(
+            spa_index_dump_size, spa_index_dump_file
         )
     )
     if run_dir is not None:
-        _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa_index_dump_file, spa_index_dump_size, spa)
+        _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa_index_dump_file, spa)
     print("spa summary after train is {}".format(spa.summary()))  # 输出训练后的预算和索引状态。
     spa_search_time, spa_blocks = evaluate_performance_by_selectivity(spa, predict_prelog, column, datasetdir)  # 在预测 workload 上评测 SPA。
     total_blocks = spa_total_row_groups(spa, column)  # 统计总 row group 数。

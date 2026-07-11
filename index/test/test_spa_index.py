@@ -2,6 +2,7 @@ import os  # 导入路径工具，用于拼接测试目录和修改模块搜索�
 import sys  # 导入 sys，用于把项目根目录加入模块搜索路径。
 import tempfile  # 导入临时目录工具，用于生成临时 workload 文件。
 import unittest  # 导入 Python 标准单元测试框架。
+from unittest import mock  # 导入 mock，用于验证第一遍统计不会创建 block 索引。
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))  # 将 Sieve_Space_Allocation 根目录加入搜索路径。
 
@@ -28,9 +29,15 @@ class FakeSPAIndex(RootSPAIndex):  # 定义一个不依赖 PyArrow 的 SPA 假�
             ("file", 1): [10, 11, 12],  # 第 1 个 row group 的值。
             ("file", 2): [20, 21, 22],  # 第 2 个 row group 的值。
         }
+        self.scan_counts = {}  # 记录每个 fake row group 被读取的次数。
+        self.fail_on_scan_number = {}  # 可选地在指定块的第 N 次读取时抛出异常。
 
     def _scan_row_group(self, file, row_group_index, column):  # 覆盖真实 Parquet 扫描函数。
-        return self.rows[(file, row_group_index)]  # 直接返回手工构造的 row group 值。
+        block_key = (file, row_group_index)  # 构造 fake block 标识。
+        self.scan_counts[block_key] = self.scan_counts.get(block_key, 0) + 1  # 累加读取次数。
+        if self.fail_on_scan_number.get(block_key) == self.scan_counts[block_key]:  # 命中故障注入点。
+            raise IOError("injected row group scan failure")  # 模拟第二遍物化读取失败。
+        return self.rows[block_key]  # 直接返回手工构造的 row group 值。
 
 
 class SPABudgetAllocatorTest(unittest.TestCase):  # 测试 SPA 预算分配器。
@@ -103,6 +110,20 @@ class SPACostCalibrationTest(unittest.TestCase):  # 测试 SPA 自动成本标�
 
 
 class RootSPAIndexTest(unittest.TestCase):  # 测试 SPA 根索引的自适应行为。
+    @staticmethod
+    def _write_workload(directory, lines):
+        workload_path = os.path.join(directory, "test.workload")
+        with open(workload_path, "w", encoding="UTF-8") as workload:
+            workload.write("\n".join(lines))
+        return workload_path
+
+    @staticmethod
+    def _index_contents(index):
+        return {
+            column: {block_key: block_index.values for block_key, block_index in indexes.items()}
+            for column, indexes in index.indexes.items()
+        }
+
     def test_range_search_builds_index_after_no_match_scan(self):  # 验证无命中扫描后会按预算构建索引。
         index = FakeSPAIndex(  # 创建假索引。
             deposit_factor=1.0,  # fd=1，便于一次无命中扫描就攒够预算。
@@ -138,6 +159,133 @@ class RootSPAIndexTest(unittest.TestCase):  # 测试 SPA 根索引的自适应�
         index.range_search([25, 25], "col")  # 触发第 2 个 row group 的无命中建索引并可能拆除。
         self.assertLessEqual(index.allocator.indexed_block_count("col"), 1)  # 预算账本中的索引数量不应超过上限。
         self.assertLessEqual(len(index.indexes["col"]), 1)  # 实际索引内容中的数量也不应超过上限。
+
+    def test_warmup_first_pass_only_collects_statistics(self):
+        index = FakeSPAIndex(deposit_factor=1.0, build_cost=1.0)
+        queries = [(5, 5), (5, 5)]
+        before_summary = index.summary()
+        with mock.patch.object(
+            SPABlockIndex,
+            "from_values",
+            side_effect=AssertionError("first pass must not create indexes"),
+        ):
+            block_stats = index._analyze_warmup_workload(queries, "col")
+
+        self.assertEqual(index.summary(), before_summary)
+        self.assertEqual(index.indexes["col"], {})
+        self.assertEqual(index.scan_counts, {("file", 0): 1})
+        self.assertEqual(block_stats[("file", 0)].access_count, 2)
+        self.assertEqual(block_stats[("file", 0)].no_match_count, 2)
+
+    def test_warmup_matches_sequential_replay_and_reads_each_block_at_most_twice(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            workload_path = self._write_workload(
+                tmpdir,
+                ["point:5", "point:5", "point:1", "point:15", "point:25", "point:5"],
+            )
+            kwargs = {
+                "deposit_factor": 1.0,
+                "reinvest_factor": 0.5,
+                "scan_cost": 1.0,
+                "build_cost": 1.0,
+                "probe_cost": 0.1,
+                "random_seed": 1,
+            }
+            sequential = FakeSPAIndex(**kwargs)
+            batch = FakeSPAIndex(**kwargs)
+
+            for query in parse_spa_workload_queries(workload_path):
+                sequential.range_search(query, "col")
+            batch.warmup_from_workload(workload_path, "col")
+
+            self.assertEqual(batch.summary(), sequential.summary())
+            self.assertEqual(self._index_contents(batch), self._index_contents(sequential))
+            self.assertEqual(batch.scan_counts[("file", 0)], 2)
+            self.assertEqual(batch.scan_counts[("file", 1)], 2)
+            self.assertEqual(batch.scan_counts[("file", 2)], 2)
+            self.assertTrue(all(scan_count <= 2 for scan_count in batch.scan_counts.values()))
+
+    def test_warmup_matches_sequential_replay_under_resource_limits(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            workload_path = self._write_workload(
+                tmpdir,
+                ["point:5", "point:15", "point:25", "point:5", "point:15", "point:25"],
+            )
+            for limit_name, limit_value in (
+                ("max_index_count", 1),
+                ("max_index_bytes", SPABlockIndex.estimate_byte_size(3)),
+            ):
+                with self.subTest(limit_name=limit_name):
+                    kwargs = {
+                        "deposit_factor": 1.0,
+                        "reinvest_factor": 0.5,
+                        "scan_cost": 1.0,
+                        "build_cost": 0.0,
+                        "probe_cost": 0.1,
+                        "random_seed": 1,
+                        limit_name: limit_value,
+                    }
+                    sequential = FakeSPAIndex(**kwargs)
+                    batch = FakeSPAIndex(**kwargs)
+                    for query in parse_spa_workload_queries(workload_path):
+                        sequential.range_search(query, "col")
+                    batch.warmup_from_workload(workload_path, "col")
+
+                    self.assertEqual(batch.summary(), sequential.summary())
+                    self.assertEqual(self._index_contents(batch), self._index_contents(sequential))
+                    self.assertTrue(all(scan_count <= 2 for scan_count in batch.scan_counts.values()))
+
+    def test_warmup_skips_irrelevant_blocks_and_does_not_rescan_existing_indexes(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            workload_path = self._write_workload(tmpdir, ["point:5", "point:5"])
+            index = FakeSPAIndex(deposit_factor=1.0, build_cost=1.0)
+            index.range_search([5, 5], "col")
+            index.scan_counts.clear()
+
+            index.warmup_from_workload(workload_path, "col")
+
+            self.assertEqual(index.scan_counts, {})
+            self.assertIn(("file", 0), index.indexes["col"])
+
+            empty_workload = self._write_workload(tmpdir, ["# no queries", "selectivity 0 start"])
+            before_summary = index.summary()
+            index.warmup_from_workload(empty_workload, "col")
+            self.assertEqual(index.summary(), before_summary)
+            self.assertEqual(index.scan_counts, {})
+
+    def test_warmup_materialization_failure_is_atomic(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            workload_path = self._write_workload(tmpdir, ["point:5"])
+            index = FakeSPAIndex(deposit_factor=1.0, build_cost=1.0)
+            index.fail_on_scan_number[("file", 0)] = 2
+            before_summary = index.summary()
+            before_indexes = self._index_contents(index)
+            before_allocator = index.allocator
+
+            with self.assertRaises(IOError):
+                index.warmup_from_workload(workload_path, "col")
+
+            self.assertEqual(index.summary(), before_summary)
+            self.assertEqual(self._index_contents(index), before_indexes)
+            self.assertIs(index.allocator, before_allocator)
+
+    def test_save_indexes_uses_physical_file_size_and_mutation_invalidates_it(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            index = FakeSPAIndex(deposit_factor=1.0, build_cost=0.0)
+            index.range_search([5, 5], "col")
+            index_file = os.path.join(tmpdir, "spa_indexes.pkl")
+
+            saved_size = index.save_indexes(index_file)
+
+            self.assertEqual(saved_size, os.path.getsize(index_file))
+            self.assertEqual(index.indexsize, saved_size)
+            self.assertEqual(index.summary()["indexsize_bytes"], saved_size)
+            self.assertEqual(index.summary()["index_file"], os.path.abspath(index_file))
+
+            index.range_search([15, 15], "col")
+            self.assertIsNone(index.indexsize)
+            self.assertIsNone(index.summary()["indexsize_bytes"])
+            self.assertIsNone(index.summary()["index_file"])
 
 
 class SPAWorkloadParserTest(unittest.TestCase):  # 测试 SPA workload 解析函数。
