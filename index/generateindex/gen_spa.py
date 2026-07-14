@@ -91,9 +91,10 @@ if __name__ == "__main__":  # 仅在脚本直接执行时运行入口逻辑。
     )
     if args.spa_workload_file:  # 如果命令行传入了 workload 文件。
         spa.warmup_from_workload(args.spa_workload_file, column)  # 两遍分析整个 workload，并只物化最终选中的索引。
-    spa_index_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "spa_indexes.pkl")
-    spa_index_file_bytes = spa.save_indexes(spa_index_file)
-    print("spa index file bytes is {}, dump file is {}".format(spa_index_file_bytes, spa_index_file))
+    # 索引落盘暂时停用；需要时可显式调用 spa.save_indexes(output_file)。
+    # spa_index_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "spa_indexes.pkl")
+    # spa_index_file_bytes = spa.save_indexes(spa_index_file)
+    # print("spa index file bytes is {}, dump file is {}".format(spa_index_file_bytes, spa_index_file))
     endtime = time.time()  # 记录结束时间。
     print(  # 输出实验摘要。
         "for dir {}, column {}, gen spa time is {}, summary is {}".format(

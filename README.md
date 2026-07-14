@@ -107,10 +107,11 @@ replay selects the final index set, the second pass reads only those selected ro
 materializes their indexes. A relevant row group is therefore read at most twice during
 warmup, independent of the number of workload queries.
 
-SPA reports index size only after `save_indexes(path)` persists the index. The reported
-`indexsize_bytes` is the physical file size returned by `os.path.getsize(path)`, not an
-in-memory estimate. Any later index construction or deconstruction invalidates that value
-until the indexes are saved again.
+SPA simulates index size during the first warmup pass as `16 + 8 * distinct_value_count`
+bytes for each candidate row-group index. `indexsize_bytes`, `max_index_bytes`, and random
+deconstruction all use the sum of these simulated block sizes. The default generation and
+comparison flows do not persist `spa_indexes.pkl`; `save_indexes(path)` remains available
+only as an explicit helper and does not replace the simulated `indexsize`.
 
 The corresponding CLI defaults are available in `param.py` as `--spa_deposit_factor`,
 `--spa_reinvest_factor`, `--spa_scan_cost`, `--spa_build_cost`, `--spa_probe_cost`,

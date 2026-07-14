@@ -219,17 +219,11 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
             column: {} for column in columns  # 每列对应 file -> row group bounds 列表。
         }  # row group 元数据字典结束。
         self.files: List[str] = []  # 保存实际参与实验的 Parquet 文件路径列表。
-        self._resource_index_bytes = 0  # 仅用于构建期间执行 max_index_bytes 资源约束。
-        self.indexsize: Optional[int] = None  # 保存最近一次落盘索引文件的实际字节数。
-        self.index_file: Optional[str] = None  # 保存 indexsize 对应的索引文件路径。
+        self.indexsize = 0  # 保存当前 SPA 索引的模拟空间大小。
 
     def _log(self, message: str) -> None:  # 内部进度输出函数。
         if self.print_progress:  # 只有打开进度开关才打印。
             print(message, flush=True)  # 立即输出并刷新，方便长实验观察进度。
-
-    def _invalidate_persisted_size(self) -> None:
-        self.indexsize = None
-        self.index_file = None
 
     def _list_files(self) -> List[str]:  # 枚举数据目录中的文件。
         files = sorted(os.listdir(self.directory))  # 排序目录项，保证实验结果可复现。
@@ -316,8 +310,7 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
             return False  # 如果预算不足或索引已存在，则不安装。
         block_index = SPABlockIndex.from_values(values)  # 从当前 row group 的列值构建排序去重索引。
         self.indexes[column][block_key] = block_index  # 保存索引内容。
-        self._resource_index_bytes += block_index.byte_size  # 累加内部资源记账空间。
-        self._invalidate_persisted_size()  # 索引内容变化后，旧落盘文件大小不再有效。
+        self.indexsize += block_index.byte_size  # 累加模拟索引空间。
         self._maybe_deconstruct()  # 检查是否超过数量或空间限制，必要时随机拆除索引。
         return True  # 返回安装成功。
 
@@ -325,8 +318,7 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
         block_index = self.indexes.get(column, {}).pop(block_key, None)  # 从索引内容映射中移除目标索引。
         if block_index is None:  # 如果索引内容不存在。
             return False  # 返回删除失败。
-        self._resource_index_bytes -= block_index.byte_size  # 扣减内部资源记账空间。
-        self._invalidate_persisted_size()  # 索引内容变化后，旧落盘文件大小不再有效。
+        self.indexsize -= block_index.byte_size  # 扣减模拟索引空间。
         self.allocator.drop_index(column, block_key)  # 同步更新预算账本里的已建索引集合。
         return True  # 返回删除成功。
 
@@ -338,7 +330,7 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
                 and self.allocator.indexed_block_count() > self.max_index_count  # 当前索引数量超过上限则为 True。
             )  # 数量超限判断结束。
             over_bytes = (  # 判断索引空间是否超过上限。
-                self.max_index_bytes is not None and self._resource_index_bytes > self.max_index_bytes  # 设置上限且内部资源记账超限。
+                self.max_index_bytes is not None and self.indexsize > self.max_index_bytes  # 设置上限且模拟索引空间超限。
             )  # 空间超限判断结束。
             if not over_count and not over_bytes:  # 如果两个限制都满足。
                 return  # 无需拆除，退出循环。
@@ -496,8 +488,8 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
                 index_sizes[(indexed_column, block_key)] = self.indexes[indexed_column][
                     block_key
                 ].byte_size
-        if sum(index_sizes.values()) != self._resource_index_bytes:
-            raise RuntimeError("SPA resource byte accounting does not match installed indexes")
+        if sum(index_sizes.values()) != self.indexsize:
+            raise RuntimeError("SPA simulated indexsize does not match installed indexes")
         return index_sizes
 
     def _warmup_apply_deconstruction(
@@ -535,7 +527,7 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
     ) -> _SPAWarmupPlan:
         allocator = copy.deepcopy(self.allocator)
         index_sizes = self._warmup_current_index_sizes()
-        index_byte_size = self._resource_index_bytes
+        index_byte_size = self.indexsize
 
         for query_index, (low, high) in enumerate(queries):
             for file, bounds_by_row_group in self.row_group_bounds[column].items():
@@ -628,8 +620,7 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
 
         self.indexes = final_indexes
         self.allocator = plan.allocator
-        self._resource_index_bytes = actual_index_byte_size
-        self._invalidate_persisted_size()
+        self.indexsize = actual_index_byte_size
 
     def warmup_from_workload(self, workload_file: str, column: str) -> None:  # 用 workload 文件预热 SPA。
         """用两遍批量流程统计 workload、规划预算并物化最终索引。"""
@@ -653,15 +644,12 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
             os.makedirs(output_directory, exist_ok=True)
         with open(output_path, "wb") as output:
             pickle.dump(self.indexes, output)
-        self.index_file = output_path
-        self.indexsize = os.path.getsize(output_path)
-        return self.indexsize
+        return os.path.getsize(output_path)
 
     def summary(self) -> Dict[str, object]:  # 导出 SPA 当前状态摘要。
         return {  # 返回可打印和可序列化的字典。
-            "indexsize": None if self.indexsize is None else _format_bytes(self.indexsize),
+            "indexsize": _format_bytes(self.indexsize),
             "indexsize_bytes": self.indexsize,
-            "index_file": self.index_file,
             "index_count": self.allocator.indexed_block_count(),  # 当前已建 SPA block 索引总数。
             "columns": self.allocator.snapshot(),  # 每列预算、索引数量和统计计数器。
         }  # 摘要字典结束。

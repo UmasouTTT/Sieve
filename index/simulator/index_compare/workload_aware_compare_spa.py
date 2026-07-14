@@ -254,15 +254,14 @@ def build_spa(datasetdir, column, max_files=1, file_offset=0):  # 按全局 args
     return spa  # 返回初始化后的 SPA 对象。
 
 
-def _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa_index_dump_file, spa):
+def _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa):
     summary_file = os.path.join(run_dir, "spa_index_size.txt")
     with open(summary_file, "w", encoding="UTF-8") as output:
         output.write("dataset={}\n".format(datasetdir))
         output.write("column={}\n".format(column))
         output.write("train_prelog={}\n".format(train_prelog))
         output.write("predict_prelog={}\n".format(predict_prelog))
-        output.write("index_file_bytes={}\n".format(spa.indexsize))
-        output.write("dump_file={}\n".format(spa_index_dump_file))
+        output.write("simulated_index_bytes={}\n".format(spa.indexsize))
         output.write("summary={}\n".format(spa.summary()))
 
 
@@ -274,17 +273,13 @@ def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelo
     curtime = time.time()  # 记录 warmup 开始时间。
     spa.warmup_from_workload(train_prelog, column)  # 两遍分析训练 workload，并只物化最终选中的索引。
     print(f"spa train warmup time is {time.time() - curtime} s")  # 输出训练预热耗时。
+    # 索引落盘暂时停用；需要时可显式调用 spa.save_indexes(output_file)。
+    # spa_index_dump_file = os.path.join(run_dir or SCRIPT_DIR, "spa_indexes.pkl")
+    # spa_index_dump_size = spa.save_indexes(spa_index_dump_file)
+    # print(f"spa index file bytes is {spa_index_dump_size}, dump file is {spa_index_dump_file}")
     if run_dir is not None:
         os.makedirs(run_dir, exist_ok=True)
-        spa_index_dump_file = os.path.join(run_dir, "spa_indexes.pkl")
-    else:
-        spa_index_dump_file = os.path.join(SCRIPT_DIR, "spa_indexes.pkl")
-    spa_index_dump_size = spa.save_indexes(spa_index_dump_file)
-    print(
-        f"spa index file bytes is {spa_index_dump_size}, dump file is {spa_index_dump_file}"
-    )
-    if run_dir is not None:
-        _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa_index_dump_file, spa)
+        _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa)
     print(f"spa summary after train is {spa.summary()}")  # 输出训练后的预算和索引状态。
     spa_search_time, spa_blocks = evaluate_performance_by_selectivity(spa, predict_prelog, column, datasetdir)  # 在预测 workload 上评测 SPA。
     total_blocks = spa_total_row_groups(spa, column)  # 统计总 row group 数。

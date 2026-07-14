@@ -176,6 +176,10 @@ class RootSPAIndexTest(unittest.TestCase):  # 测试 SPA 根索引的自适应�
         self.assertEqual(index.scan_counts, {("file", 0): 1})
         self.assertEqual(block_stats[("file", 0)].access_count, 2)
         self.assertEqual(block_stats[("file", 0)].no_match_count, 2)
+        self.assertEqual(
+            block_stats[("file", 0)].index_byte_size,
+            SPABlockIndex.estimate_byte_size(3),
+        )
 
     def test_warmup_matches_sequential_replay_and_reads_each_block_at_most_twice(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -234,6 +238,8 @@ class RootSPAIndexTest(unittest.TestCase):  # 测试 SPA 根索引的自适应�
                     self.assertEqual(batch.summary(), sequential.summary())
                     self.assertEqual(self._index_contents(batch), self._index_contents(sequential))
                     self.assertTrue(all(scan_count <= 2 for scan_count in batch.scan_counts.values()))
+                    if limit_name == "max_index_bytes":
+                        self.assertLessEqual(batch.indexsize, limit_value)
 
     def test_warmup_skips_irrelevant_blocks_and_does_not_rescan_existing_indexes(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -269,23 +275,22 @@ class RootSPAIndexTest(unittest.TestCase):  # 测试 SPA 根索引的自适应�
             self.assertEqual(self._index_contents(index), before_indexes)
             self.assertIs(index.allocator, before_allocator)
 
-    def test_save_indexes_uses_physical_file_size_and_mutation_invalidates_it(self):
+    def test_save_indexes_does_not_replace_simulated_indexsize(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             index = FakeSPAIndex(deposit_factor=1.0, build_cost=0.0)
             index.range_search([5, 5], "col")
             index_file = os.path.join(tmpdir, "spa_indexes.pkl")
+            simulated_size = SPABlockIndex.estimate_byte_size(3)
 
             saved_size = index.save_indexes(index_file)
 
             self.assertEqual(saved_size, os.path.getsize(index_file))
-            self.assertEqual(index.indexsize, saved_size)
-            self.assertEqual(index.summary()["indexsize_bytes"], saved_size)
-            self.assertEqual(index.summary()["index_file"], os.path.abspath(index_file))
+            self.assertEqual(index.indexsize, simulated_size)
+            self.assertEqual(index.summary()["indexsize_bytes"], simulated_size)
 
             index.range_search([15, 15], "col")
-            self.assertIsNone(index.indexsize)
-            self.assertIsNone(index.summary()["indexsize_bytes"])
-            self.assertIsNone(index.summary()["index_file"])
+            self.assertEqual(index.indexsize, simulated_size * 2)
+            self.assertEqual(index.summary()["indexsize_bytes"], simulated_size * 2)
 
 
 class SPAWorkloadParserTest(unittest.TestCase):  # 测试 SPA workload 解析函数。
