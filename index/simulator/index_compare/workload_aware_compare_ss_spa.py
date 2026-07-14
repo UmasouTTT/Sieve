@@ -21,19 +21,19 @@ if __name__ == "__main__":  # 脚本直接运行时执行 StoreSales 默认实�
     file_offset = 0  # 默认从第 0 个文件开始读取。
 
     train_prelogs = [  # 训练 workload 列表。
-        "./prelogs/100GB/uniform/with_predict/train/storesales_uniform_range.workload",  # uniform range 训练 workload。
-        "./prelogs/100GB/uniform/with_predict/train/storesales_uniform_point.workload",  # uniform point 训练 workload。
-        "./prelogs/100GB/cluster/with_predict/train/storesales_workloadAware.workload",  # cluster range 训练 workload。
-        "./prelogs/100GB/cluster/with_predict/train/storesales_workloadAware_point.workload",  # cluster point 训练 workload。
+        # "./prelogs/100GB/uniform/with_predict/train/storesales_uniform_range.workload",  # uniform range 训练 workload。
+        # "./prelogs/100GB/uniform/with_predict/train/storesales_uniform_point.workload",  # uniform point 训练 workload。
+        # "./prelogs/100GB/cluster/with_predict/train/storesales_workloadAware.workload",  # cluster range 训练 workload。
+        # "./prelogs/100GB/cluster/with_predict/train/storesales_workloadAware_point.workload",  # cluster point 训练 workload。
         "./prelogs/100GB/cluster/mix/with_predict/train/storesales_cluster_mix.workload",  # cluster mix 训练 workload。
         "./prelogs/100GB/uniform/mix/with_predict/train/storesales_uniform_mix.workload",  # uniform mix 训练 workload。
     ]  # 训练 workload 列表结束。
 
     predict_prelogs = [  # 预测 workload 列表。
-        "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform_range.workload",  # uniform range 测试 workload。
-        "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform_point.workload",  # uniform point 测试 workload。
-        "./prelogs/100GB/cluster/with_predict/predict/storesales_workloadAware.workload",  # cluster range 测试 workload。
-        "./prelogs/100GB/cluster/with_predict/predict/storesales_workloadAware_point.workload",  # cluster point 测试 workload。
+        # "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform_range.workload",  # uniform range 测试 workload。
+        # "./prelogs/100GB/uniform/with_predict/predict/storesales_uniform_point.workload",  # uniform point 测试 workload。
+        # "./prelogs/100GB/cluster/with_predict/predict/storesales_workloadAware.workload",  # cluster range 测试 workload。
+        # "./prelogs/100GB/cluster/with_predict/predict/storesales_workloadAware_point.workload",  # cluster point 测试 workload。
         "./prelogs/100GB/cluster/mix/with_predict/predict/storesales_cluster_mix.workload",  # cluster mix 测试 workload。
         "./prelogs/100GB/uniform/mix/with_predict/predict/storesales_uniform_mix.workload",  # uniform mix 测试 workload。
     ]  # 预测 workload 列表结束。

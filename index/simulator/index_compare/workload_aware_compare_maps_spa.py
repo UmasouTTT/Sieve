@@ -17,19 +17,19 @@ if __name__ == "__main__":  # 脚本直接运行时执行 Maps 默认实验。
     file_offset = 0  # 默认从第 0 个文件开始读取。
 
     train_prelogs = [  # 训练 workload 列表。
-        "./prelogs/my_new1/uniform/train/maps_uniform_range_train.workload",  # uniform range 训练 workload。
-        "./prelogs/my_new1/uniform/train/maps_uniform_point_train.workload",  # uniform point 训练 workload。
-        "./prelogs/my_new1/cluster/train/maps_workloadAware_range_train.workload",  # cluster range 训练 workload。
-        "./prelogs/my_new1/cluster/train/maps_workloadAware_point_train.workload",  # cluster point 训练 workload。
+        # "./prelogs/my_new1/uniform/train/maps_uniform_range_train.workload",  # uniform range 训练 workload。
+        # "./prelogs/my_new1/uniform/train/maps_uniform_point_train.workload",  # uniform point 训练 workload。
+        # "./prelogs/my_new1/cluster/train/maps_workloadAware_range_train.workload",  # cluster range 训练 workload。
+        # "./prelogs/my_new1/cluster/train/maps_workloadAware_point_train.workload",  # cluster point 训练 workload。
         "./prelogs/my_new1/mix/train/maps_cluster_mix_train.workload",  # cluster mix 训练 workload。
         "./prelogs/my_new1/mix/train/maps_uniform_mix_train.workload",  # uniform mix 训练 workload。
     ]  # 训练 workload 列表结束。
 
     predict_prelogs = [  # 预测 workload 列表。
-        "./prelogs/my_new1/uniform/test/maps_uniform_range_test.workload",  # uniform range 测试 workload。
-        "./prelogs/my_new1/uniform/test/maps_uniform_point_test.workload",  # uniform point 测试 workload。
-        "./prelogs/my_new1/cluster/test/maps_workloadAware_range_test.workload",  # cluster range 测试 workload。
-        "./prelogs/my_new1/cluster/test/maps_workloadAware_point_test.workload",  # cluster point 测试 workload。
+        # "./prelogs/my_new1/uniform/test/maps_uniform_range_test.workload",  # uniform range 测试 workload。
+        # "./prelogs/my_new1/uniform/test/maps_uniform_point_test.workload",  # uniform point 测试 workload。
+        # "./prelogs/my_new1/cluster/test/maps_workloadAware_range_test.workload",  # cluster range 测试 workload。
+        # "./prelogs/my_new1/cluster/test/maps_workloadAware_point_test.workload",  # cluster point 测试 workload。
         "./prelogs/my_new1/mix/test/maps_cluster_mix_test.workload",  # cluster mix 测试 workload。
         "./prelogs/my_new1/mix/test/maps_uniform_mix_test.workload",  # uniform mix 测试 workload。
     ]  # 预测 workload 列表结束。

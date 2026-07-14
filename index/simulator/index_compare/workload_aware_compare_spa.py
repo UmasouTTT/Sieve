@@ -67,16 +67,37 @@ def selectivity_label(line):  # 从 selectivity 分段行提取标签。
     return "unknown"  # 异常空行统一标记为 unknown。
 
 
-def print_segment(datasetdir, column, label, query_count, block_count, search_time):  # 输出单个 selectivity 分段指标。
+def print_segment(datasetdir, column, label, query_count, block_count, search_time, total_blocks):  # 输出单个 selectivity 分段指标。
     """输出某个 selectivity 分段中 SPA 的平均访问 row group 和查询时间。"""
     if query_count == 0:  # 如果当前分段没有查询。
         return  # 不输出，避免除零。
-    query_label = "{} rangesearch".format(label) if label else "all queries"  # 组织显示标签。
+    query_label = f"{label} rangesearch" if label else "all queries"  # 组织显示标签。
+    avg_blocks = block_count / query_count
+    avg_blocks_ratio = avg_blocks / total_blocks if total_blocks else 0
     print(  # 输出该分段平均指标。
-        "for dataset {}, column {}, {}, spa avg blks is {}, search time is {}".format(
-            datasetdir, column, query_label, block_count / query_count, search_time / query_count
-        )
+        f"for dataset {datasetdir}, column {column}, {query_label}, spa avg blks is {avg_blocks}, avg blks ratio is {avg_blocks_ratio}, search time is {search_time / query_count}"
     )
+
+
+def _print_query_type_result(datasetdir, column, query_type, query_count, block_count, search_time, total_blocks):
+    if query_count == 0:
+        return
+    avg_blocks = block_count / query_count
+    avg_time = search_time / query_count
+    avg_blocks_ratio = avg_blocks / total_blocks if total_blocks else 0
+    print(
+        f"for dataset {datasetdir}, column {column}, predict cluster mix {query_type} spa avg blks is {avg_blocks}, total blks is {total_blocks}, avg blks ratio is {avg_blocks_ratio}, search time is {avg_time}"
+    )
+
+
+def _cluster_mix_query_type(query_index, queries_in_each_cluster, selectivity_count=4):
+    if queries_in_each_cluster <= 0:
+        return "range"
+    queries_per_cluster = queries_in_each_cluster * selectivity_count
+    position_in_cluster = query_index % queries_per_cluster
+    if position_in_cluster >= queries_per_cluster - queries_in_each_cluster:
+        return "point"
+    return "range"
 
 
 def spa_total_row_groups(spa, column):  # 统计当前 SPA 管理列的 row group 总数。
@@ -113,37 +134,12 @@ def resolve_spa_costs(datasetdir, column, spa, max_files=1, file_offset=0) -> SP
         )  # 自动标定流程结束。
         costs = SPA_COST_CACHE[cache_key]  # 取出刚完成标定的结果。
         print(  # 输出本次真实标定的结果，便于实验日志对照。
-            "spa calibrated costs for dataset {}, column {} are scan_cost={}, build_cost={}, probe_cost={}, sampled_blocks={}, probe_iterations={}, scan_measurement_time={} s, build_measurement_time={} s, probe_measurement_time={} s, used_fallback={}, calibration time is {} s".format(
-                datasetdir,
-                column,
-                costs.scan_cost,
-                costs.build_cost,
-                costs.probe_cost,
-                costs.sampled_blocks,
-                costs.probe_iterations,
-                costs.scan_measurement_time,
-                costs.build_measurement_time,
-                costs.probe_measurement_time,
-                costs.used_fallback,
-                time.time() - curtime,
-            )
+            f"spa calibrated costs for dataset {datasetdir}, column {column} are scan_cost={costs.scan_cost}, build_cost={costs.build_cost}, probe_cost={costs.probe_cost}, sampled_blocks={costs.sampled_blocks}, probe_iterations={costs.probe_iterations}, scan_measurement_time={costs.scan_measurement_time} s, build_measurement_time={costs.build_measurement_time} s, probe_measurement_time={costs.probe_measurement_time} s, used_fallback={costs.used_fallback}, calibration time is {time.time() - curtime} s"
         )
     else:  # 如果此前已经标定过相同的数据窗口和列。
         costs = SPA_COST_CACHE[cache_key]  # 直接复用缓存中的标定结果。
         print(  # 输出缓存命中信息，说明本次没有再次采样磁盘块。
-            "spa reuse calibrated costs for dataset {}, column {} with scan_cost={}, build_cost={}, probe_cost={}, sampled_blocks={}, probe_iterations={}, scan_measurement_time={} s, build_measurement_time={} s, probe_measurement_time={} s, used_fallback={}".format(
-                datasetdir,
-                column,
-                costs.scan_cost,
-                costs.build_cost,
-                costs.probe_cost,
-                costs.sampled_blocks,
-                costs.probe_iterations,
-                costs.scan_measurement_time,
-                costs.build_measurement_time,
-                costs.probe_measurement_time,
-                costs.used_fallback,
-            )
+            f"spa reuse calibrated costs for dataset {datasetdir}, column {column} with scan_cost={costs.scan_cost}, build_cost={costs.build_cost}, probe_cost={costs.probe_cost}, sampled_blocks={costs.sampled_blocks}, probe_iterations={costs.probe_iterations}, scan_measurement_time={costs.scan_measurement_time} s, build_measurement_time={costs.build_measurement_time} s, probe_measurement_time={costs.probe_measurement_time} s, used_fallback={costs.used_fallback}"
         )
     return costs  # 返回最终要应用到 SPA 成本模型里的成本参数。
 
@@ -157,11 +153,12 @@ def replay_workload(spa, prelog, column, datasetdir=None, emit_segments=False, r
     segment_time = 0  # 累计当前 selectivity 分段查询耗时。
     segment_queries = 0  # 累计当前 selectivity 分段查询数量。
     current_selectivity = ""  # 保存当前 selectivity 标签。
+    row_group_count = spa_total_row_groups(spa, column)  # 统计当前列总 row group 数，用于输出访问比例。
     with open(prelog, "r", encoding="UTF-8") as workload:  # 打开 workload 文件。
         for line in workload:  # 逐行读取 workload。
-            if "selectivity" in line:  # selectivity 行表示新分段开始。
+            if "selectivity" in line or "Selectivity" in line:  # selectivity 行表示新分段开始。
                 if emit_segments:  # 如果需要输出分段指标。
-                    print_segment(datasetdir, column, current_selectivity, segment_queries, segment_blocks, segment_time)  # 输出上一段指标。
+                    print_segment(datasetdir, column, current_selectivity, segment_queries, segment_blocks, segment_time, row_group_count)  # 输出上一段指标。
                 current_selectivity = selectivity_label(line)  # 更新当前分段标签。
                 segment_blocks = 0  # 重置当前分段访问 row group 计数。
                 segment_time = 0  # 重置当前分段耗时。
@@ -181,7 +178,7 @@ def replay_workload(spa, prelog, column, datasetdir=None, emit_segments=False, r
             segment_time += elapsed  # 累加当前分段查询时间。
             segment_queries += 1  # 累加当前分段查询数量。
     if emit_segments:  # 文件结束后，如果需要分段输出。
-        print_segment(datasetdir, column, current_selectivity, segment_queries, segment_blocks, segment_time)  # 输出最后一段指标。
+        print_segment(datasetdir, column, current_selectivity, segment_queries, segment_blocks, segment_time, row_group_count)  # 输出最后一段指标。
     if total_queries == 0:  # 如果 workload 中没有查询。
         return 0, 0  # 返回零指标。
     return total_time / total_queries, total_blocks / total_queries  # 返回平均查询时间和平均访问 row group 数。
@@ -194,7 +191,40 @@ def evaluate_performance(spa, prelog, column):  # 对外提供整体评测函数
 
 def evaluate_performance_by_selectivity(spa, prelog, column, datasetdir):  # 对外提供按 selectivity 分段输出的评测函数。
     """按 selectivity 分段输出 SPA 指标，并返回整体平均指标。"""
-    return replay_workload(spa, prelog, column, datasetdir=datasetdir, readonly=True)  # 打开分段输出。
+    return replay_workload(spa, prelog, column, datasetdir=datasetdir, emit_segments=True, readonly=True)  # 打开分段输出。
+
+
+def evaluate_performance_by_query_type(spa, prelog, column, datasetdir):
+    stats = {
+        "point": {"blocks": 0, "time": 0, "queries": 0},
+        "range": {"blocks": 0, "time": 0, "queries": 0},
+    }
+    queries_in_each_cluster = 15
+    query_index = 0
+    with open(prelog, "r", encoding="UTF-8") as workload:
+        for line in workload:
+            if "Selectivity" in line:
+                parts = line.strip().split(":", 1)[1].split(",")
+                if len(parts) >= 2:
+                    queries_in_each_cluster = int(parts[1])
+                    query_index = 0
+                continue
+            searchrange = parse_search_range(line)
+            if searchrange is None:
+                continue
+            query_type = _cluster_mix_query_type(query_index, queries_in_each_cluster)
+            curtime = time.time()
+            spa_ans = spa.range_search_readonly(searchrange, column)
+            elapsed = time.time() - curtime
+            stats[query_type]["blocks"] += len(spa_ans)
+            stats[query_type]["time"] += elapsed
+            stats[query_type]["queries"] += 1
+            query_index += 1
+    total_blocks = spa_total_row_groups(spa, column)
+    for query_type in ["point", "range"]:
+        query_stats = stats[query_type]
+        _print_query_type_result(datasetdir, column, query_type, query_stats["queries"], query_stats["blocks"], query_stats["time"], total_blocks)
+    return stats
 
 
 def build_spa(datasetdir, column, max_files=1, file_offset=0):  # 按全局 args 创建 SPA 适配器。
@@ -215,13 +245,11 @@ def build_spa(datasetdir, column, max_files=1, file_offset=0):  # 按全局 args
     )
     curtime = time.time()  # 记录元数据初始化开始时间。
     spa.generateIndexes()  # 加载 row group min/max 元数据。
-    print("spa metadata initialization time is {} s".format(time.time() - curtime))  # 输出元数据初始化耗时。
+    print(f"spa metadata initialization time is {time.time() - curtime} s")  # 输出元数据初始化耗时。
     costs = resolve_spa_costs(datasetdir, column, spa, max_files=max_files, file_offset=file_offset)  # 自动标定这组数据窗口的 SPA 成本。
     _apply_calibrated_costs(spa, costs)  # 把真实测得的成本写回当前 SPA 对象。
     print(  # 输出当前 SPA 实际启用的成本模型，方便实验日志核对。
-        "spa active cost model for dataset {}, column {} is scan_cost={}, build_cost={}, probe_cost={}".format(
-            datasetdir, column, costs.scan_cost, costs.build_cost, costs.probe_cost
-        )
+        f"spa active cost model for dataset {datasetdir}, column {column} is scan_cost={costs.scan_cost}, build_cost={costs.build_cost}, probe_cost={costs.probe_cost}"
     )
     return spa  # 返回初始化后的 SPA 对象。
 
@@ -245,7 +273,7 @@ def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelo
     spa = build_spa(datasetdir, column, max_files=max_files, file_offset=file_offset)  # 创建并初始化 SPA。
     curtime = time.time()  # 记录 warmup 开始时间。
     spa.warmup_from_workload(train_prelog, column)  # 两遍分析训练 workload，并只物化最终选中的索引。
-    print("spa train warmup time is {} s".format(time.time() - curtime))  # 输出训练预热耗时。
+    print(f"spa train warmup time is {time.time() - curtime} s")  # 输出训练预热耗时。
     if run_dir is not None:
         os.makedirs(run_dir, exist_ok=True)
         spa_index_dump_file = os.path.join(run_dir, "spa_indexes.pkl")
@@ -253,20 +281,18 @@ def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelo
         spa_index_dump_file = os.path.join(SCRIPT_DIR, "spa_indexes.pkl")
     spa_index_dump_size = spa.save_indexes(spa_index_dump_file)
     print(
-        "spa index file bytes is {}, dump file is {}".format(
-            spa_index_dump_size, spa_index_dump_file
-        )
+        f"spa index file bytes is {spa_index_dump_size}, dump file is {spa_index_dump_file}"
     )
     if run_dir is not None:
         _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa_index_dump_file, spa)
-    print("spa summary after train is {}".format(spa.summary()))  # 输出训练后的预算和索引状态。
+    print(f"spa summary after train is {spa.summary()}")  # 输出训练后的预算和索引状态。
     spa_search_time, spa_blocks = evaluate_performance_by_selectivity(spa, predict_prelog, column, datasetdir)  # 在预测 workload 上评测 SPA。
     total_blocks = spa_total_row_groups(spa, column)  # 统计总 row group 数。
     spa_blocks_ratio = spa_blocks / total_blocks if total_blocks else 0  # 计算平均访问 row group 比例。
+    if os.path.basename(predict_prelog).endswith("cluster_mix_test.workload"):
+        evaluate_performance_by_query_type(spa, predict_prelog, column, datasetdir)
     print(
-        "for dataset {}, column {}, spa avg blks is {}, avg blks ratio is {}, search time is {}, summary is {}".format(
-            datasetdir, column, spa_blocks, spa_blocks_ratio, spa_search_time, spa.summary()
-        )
+        f"for dataset {datasetdir}, column {column}, spa avg blks is {spa_blocks}, avg blks ratio is {spa_blocks_ratio}, search time is {spa_search_time}, summary is {spa.summary()}"
     )
     return spa  # 返回 SPA 对象，便于交互式调试。
 
@@ -277,9 +303,7 @@ def compareCurDataset(datasetdir, column, prelogfile, max_files=1, file_offset=0
     spa = build_spa(datasetdir, column, max_files=max_files, file_offset=file_offset)  # 创建并初始化 SPA。
     spa_search_time, spa_blocks = evaluate_performance_by_selectivity(spa, prelogfile, column, datasetdir)  # 在线重放同一 workload。
     print(
-        "for dataset {}, column {}, spa avg blks is {}, search time is {}, summary is {}".format(
-            datasetdir, column, spa_blocks, spa_search_time, spa.summary()
-        )
+        f"for dataset {datasetdir}, column {column}, spa avg blks is {spa_blocks}, search time is {spa_search_time}, summary is {spa.summary()}"
     )  # 输出整体指标。
     return spa  # 返回 SPA 对象。
 
@@ -289,8 +313,8 @@ def _run_workload_to_log(datasetdir, column, train_prelog, predict_prelog, max_f
     log_file = os.path.join(run_dir, "run.log")
     with open(log_file, "w", encoding="UTF-8") as log:
         with redirect_stdout(log), redirect_stderr(log):
-            print("test on prelog {}".format(train_prelog), flush=True)
-            print("predict prelog {}".format(predict_prelog), flush=True)
+            print(f"test on prelog {train_prelog}", flush=True)
+            print(f"predict prelog {predict_prelog}", flush=True)
             compareCurDataset_with_train(
                 datasetdir,
                 column,
@@ -312,11 +336,11 @@ def run_workloads_in_parallel(datasetdir, column, train_prelogs, predict_prelogs
         process = Process(target=_run_workload_to_log, args=(datasetdir, column, train_prelog, predict_prelog, max_files, file_offset, run_dir))
         process.start()
         processes.append((process, train_prelog, run_dir))
-        print("started prelog {}, run dir {}".format(train_prelog, run_dir), flush=True)
+        print(f"started prelog {train_prelog}, run dir {run_dir}", flush=True)
     failed = False
     for process, train_prelog, run_dir in processes:
         process.join()
-        print("finished prelog {}, exit code {}, run dir {}".format(train_prelog, process.exitcode, run_dir), flush=True)
+        print(f"finished prelog {train_prelog}, exit code {process.exitcode}, run dir {run_dir}", flush=True)
         if process.exitcode != 0:
             failed = True
     if failed:
@@ -338,11 +362,11 @@ def run_dataset_configs_in_parallel(dataset_configs, run_root=None):
             process = Process(target=_run_workload_to_log, args=(datasetdir, column, train_prelog, predict_prelog, max_files, file_offset, run_dir))
             process.start()
             processes.append((process, dataset_name, train_prelog, run_dir))
-            print("started dataset {}, prelog {}, run dir {}".format(dataset_name, train_prelog, run_dir), flush=True)
+            print(f"started dataset {dataset_name}, prelog {train_prelog}, run dir {run_dir}", flush=True)
     failed = False
     for process, dataset_name, train_prelog, run_dir in processes:
         process.join()
-        print("finished dataset {}, prelog {}, exit code {}, run dir {}".format(dataset_name, train_prelog, process.exitcode, run_dir), flush=True)
+        print(f"finished dataset {dataset_name}, prelog {train_prelog}, exit code {process.exitcode}, run dir {run_dir}", flush=True)
         if process.exitcode != 0:
             failed = True
     if failed:
