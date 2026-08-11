@@ -14,7 +14,6 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))  # 保存当前 index_co
 if PROJECT_ROOT not in sys.path:  # 避免重复插入项目根目录。
     sys.path.insert(0, PROJECT_ROOT)  # 将项目根目录放到 sys.path 最前。
 
-from param import args  # 导入全局实验参数，包括 SPA 的 fd/fr 和资源限制参数。
 from index.spaIndex import RootSPAIndex  # 导入 SPA 的项目 Index 适配器。
 from index.spaceAllocator.spa_cost_calibration import SPACalibratedCosts, calibrate_spa_costs  # 导入 SPA 成本自动标定逻辑。
 
@@ -43,6 +42,10 @@ def resolve_run_dir(dataset_name, train_prelog, run_root=None):
 def optional_limit(value):  # 将命令行资源限制值转换为 None 或非负整数。
     """负数表示不限制。"""
     return None if value is None or int(value) < 0 else int(value)  # 负数转 None，非负数转 int。
+
+
+def config_value(config, key, default):
+    return config[key] if key in config else default
 
 
 def parse_search_range(line):  # 从 workload 单行解析闭区间查询。
@@ -100,6 +103,15 @@ def _cluster_mix_query_type(query_index, queries_in_each_cluster, selectivity_co
     return "range"
 
 
+def _ss_mix_query_type(searchrange):
+    return "point" if searchrange[0] == searchrange[1] or searchrange[1] == searchrange[0] + 1 else "range"
+
+
+def _is_ss_mix_workload(prelog):
+    basename = os.path.basename(prelog)
+    return basename.startswith("storesales_") and basename.endswith("_mix.workload")
+
+
 def spa_total_row_groups(spa, column):  # 统计当前 SPA 管理列的 row group 总数。
     """统计用于计算平均访问比例的 row group 总数。"""
     return sum(len(bounds) for bounds in spa.row_group_bounds.get(column, {}).values())  # 汇总每个文件的 row group 数。
@@ -117,7 +129,16 @@ def _apply_calibrated_costs(spa, costs):  # 把自动标定出的成本写回到
     spa.allocator.cost_model.probe_cost = costs.probe_cost  # 更新 tprobe：真实 probe 单块索引的平均 CPU 时间。
 
 
-def resolve_spa_costs(datasetdir, column, spa, max_files=1, file_offset=0) -> SPACalibratedCosts:  # 获取当前数据集窗口对应的 SPA 自动标定成本。
+def resolve_spa_costs(
+    datasetdir,
+    column,
+    spa,
+    max_files=1,
+    file_offset=0,
+    fallback_scan_cost=1.0,
+    fallback_build_cost=1.0,
+    fallback_probe_cost=0.01,
+) -> SPACalibratedCosts:  # 获取当前数据集窗口对应的 SPA 自动标定成本。
     """优先复用缓存；若没有缓存，则使用所有 row group 进行成本标定。"""
     cache_key = _calibration_cache_key(datasetdir, column, max_files, file_offset)  # 先生成当前实验窗口的缓存键。
     if cache_key not in SPA_COST_CACHE:  # 如果此前还没有为这组数据做过标定。
@@ -128,9 +149,9 @@ def resolve_spa_costs(datasetdir, column, spa, max_files=1, file_offset=0) -> SP
             random_seed=CALIBRATION_RANDOM_SEED,  # 使用固定随机种子保证实验可复现。
             min_sample_blocks=CALIBRATION_MIN_BLOCKS,  # 规定最少采样多少个 row group。
             max_sample_blocks=CALIBRATION_MAX_BLOCKS,  # 规定最多采样多少个 row group。
-            fallback_scan_cost=args.spa_scan_cost,  # 仅在完全无法采样时，才退回命令行里的旧成本值。
-            fallback_build_cost=args.spa_build_cost,  # 仅在完全无法采样时，才退回命令行里的旧成本值。
-            fallback_probe_cost=args.spa_probe_cost,  # 仅在完全无法采样时，才退回命令行里的旧成本值。
+            fallback_scan_cost=fallback_scan_cost,  # 仅在完全无法采样时，才退回外部传入的旧成本值。
+            fallback_build_cost=fallback_build_cost,  # 仅在完全无法采样时，才退回外部传入的旧成本值。
+            fallback_probe_cost=fallback_probe_cost,  # 仅在完全无法采样时，才退回外部传入的旧成本值。
         )  # 自动标定流程结束。
         costs = SPA_COST_CACHE[cache_key]  # 取出刚完成标定的结果。
         print(  # 输出本次真实标定的结果，便于实验日志对照。
@@ -144,7 +165,7 @@ def resolve_spa_costs(datasetdir, column, spa, max_files=1, file_offset=0) -> SP
     return costs  # 返回最终要应用到 SPA 成本模型里的成本参数。
 
 
-def replay_workload(spa, prelog, column, datasetdir=None, emit_segments=False, readonly=False):  # 重放 workload 并统计 SPA 指标。
+def replay_workload(spa, prelog, column, datasetdir=None, emit_segments=False, readonly=False, query_type=None):  # 重放 workload 并统计 SPA 指标。
     """重放 workload，返回整体平均查询时间和平均访问 row group 数。"""
     total_blocks = 0  # 累计所有查询访问的 row group 数。
     total_time = 0  # 累计所有查询耗时。
@@ -167,6 +188,9 @@ def replay_workload(spa, prelog, column, datasetdir=None, emit_segments=False, r
             searchrange = parse_search_range(line)  # 尝试解析查询范围。
             if searchrange is None:  # 如果不是 range/point 查询。
                 continue  # 跳过非查询行。
+            current_query_type = "point" if searchrange[0] == searchrange[1] else "range"
+            if query_type is not None and current_query_type != query_type:
+                continue
             curtime = time.time()  # 记录查询开始时间。
             spa_ans = spa.range_search_readonly(searchrange, column) if readonly else spa.range_search(searchrange, column)  # 执行 SPA 查询。
             elapsed = time.time() - curtime  # 计算本次查询耗时。
@@ -184,14 +208,9 @@ def replay_workload(spa, prelog, column, datasetdir=None, emit_segments=False, r
     return total_time / total_queries, total_blocks / total_queries  # 返回平均查询时间和平均访问 row group 数。
 
 
-def evaluate_performance(spa, prelog, column):  # 对外提供整体评测函数。
-    """重放 workload，返回 SPA 的平均查询时间和平均访问 row group 数。"""
-    return replay_workload(spa, prelog, column)  # 默认不输出分段。
-
-
-def evaluate_performance_by_selectivity(spa, prelog, column, datasetdir):  # 对外提供按 selectivity 分段输出的评测函数。
-    """按 selectivity 分段输出 SPA 指标，并返回整体平均指标。"""
-    return replay_workload(spa, prelog, column, datasetdir=datasetdir, emit_segments=True, readonly=True)  # 打开分段输出。
+# def evaluate_performance_by_selectivity(spa, prelog, column, datasetdir):  # 对外提供按 selectivity 分段输出的评测函数。
+#     """按 selectivity 分段输出 SPA 指标，并返回整体平均指标。"""
+#     return replay_workload(spa, prelog, column, datasetdir=datasetdir, emit_segments=True, readonly=True)  # 打开分段输出。
 
 
 def evaluate_performance_by_query_type(spa, prelog, column, datasetdir):
@@ -227,18 +246,54 @@ def evaluate_performance_by_query_type(spa, prelog, column, datasetdir):
     return stats
 
 
-def build_spa(datasetdir, column, max_files=1, file_offset=0):  # 按全局 args 创建 SPA 适配器。
+def evaluate_ss_mix_performance_by_query_type(spa, prelog, column, datasetdir):
+    stats = {
+        "point": {"blocks": 0, "time": 0, "queries": 0},
+        "range": {"blocks": 0, "time": 0, "queries": 0},
+    }
+    with open(prelog, "r", encoding="UTF-8") as workload:
+        for line in workload:
+            searchrange = parse_search_range(line)
+            if searchrange is None:
+                continue
+            query_type = _ss_mix_query_type(searchrange)
+            curtime = time.time()
+            spa_ans = spa.range_search_readonly(searchrange, column)
+            elapsed = time.time() - curtime
+            stats[query_type]["blocks"] += len(spa_ans)
+            stats[query_type]["time"] += elapsed
+            stats[query_type]["queries"] += 1
+    total_blocks = spa_total_row_groups(spa, column)
+    for query_type in ["point", "range"]:
+        query_stats = stats[query_type]
+        _print_query_type_result(datasetdir, column, query_type, query_stats["queries"], query_stats["blocks"], query_stats["time"], total_blocks)
+    return stats
+
+
+def build_spa(
+    datasetdir,
+    column,
+    max_files=1,
+    file_offset=0,
+    deposit_factor=0.1,
+    reinvest_factor=0.5,
+    fallback_scan_cost=1.0,
+    fallback_build_cost=1.0,
+    fallback_probe_cost=0.01,
+    max_index_count=None,
+    max_index_bytes=None,
+):  # 按外部传入参数创建 SPA 适配器。
     """创建并初始化 SPA 索引。"""
     spa = RootSPAIndex(  # 构造 SPA 根索引。
         datasetdir,  # 数据集目录。
         [column],  # 目标列列表。
-        deposit_factor=args.spa_deposit_factor,  # fd：无命中扫描后的预算充值比例。
-        reinvest_factor=args.spa_reinvest_factor,  # fr：成功跳过后的收益再投资比例。
+        deposit_factor=deposit_factor,  # fd：无命中扫描后的预算充值比例。
+        reinvest_factor=reinvest_factor,  # fr：成功跳过后的收益再投资比例。
         scan_cost=0.0,  # 先占位为 0，稍后通过真实随机采样的 row group 自动标定 tscan。
         build_cost=0.0,  # 先占位为 0，稍后通过真实随机采样的 row group 自动标定 tbuild。
         probe_cost=0.0,  # 先占位为 0，稍后通过真实随机采样的 row group 自动标定 tprobe。
-        max_index_count=optional_limit(args.spa_max_index_count),  # 索引数量上限。
-        max_index_bytes=optional_limit(args.spa_max_index_bytes),  # 索引空间上限。
+        max_index_count=max_index_count,  # 索引数量上限。
+        max_index_bytes=max_index_bytes,  # 索引空间上限。
         max_files=max_files,  # 只读取部分文件，便于小规模调试。
         file_offset=file_offset,  # 文件偏移，用于切换数据文件窗口。
         print_progress=False,  # compare 脚本默认不打印每个文件的元数据进度。
@@ -246,7 +301,16 @@ def build_spa(datasetdir, column, max_files=1, file_offset=0):  # 按全局 args
     curtime = time.time()  # 记录元数据初始化开始时间。
     spa.generateIndexes()  # 加载 row group min/max 元数据。
     print(f"spa metadata initialization time is {time.time() - curtime} s")  # 输出元数据初始化耗时。
-    costs = resolve_spa_costs(datasetdir, column, spa, max_files=max_files, file_offset=file_offset)  # 自动标定这组数据窗口的 SPA 成本。
+    costs = resolve_spa_costs(
+        datasetdir,
+        column,
+        spa,
+        max_files=max_files,
+        file_offset=file_offset,
+        fallback_scan_cost=fallback_scan_cost,
+        fallback_build_cost=fallback_build_cost,
+        fallback_probe_cost=fallback_probe_cost,
+    )  # 自动标定这组数据窗口的 SPA 成本。
     _apply_calibrated_costs(spa, costs)  # 把真实测得的成本写回当前 SPA 对象。
     print(  # 输出当前 SPA 实际启用的成本模型，方便实验日志核对。
         f"spa active cost model for dataset {datasetdir}, column {column} is scan_cost={costs.scan_cost}, build_cost={costs.build_cost}, probe_cost={costs.probe_cost}"
@@ -254,56 +318,105 @@ def build_spa(datasetdir, column, max_files=1, file_offset=0):  # 按全局 args
     return spa  # 返回初始化后的 SPA 对象。
 
 
-def _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa):
-    summary_file = os.path.join(run_dir, "spa_index_size.txt")
-    with open(summary_file, "w", encoding="UTF-8") as output:
-        output.write("dataset={}\n".format(datasetdir))
-        output.write("column={}\n".format(column))
-        output.write("train_prelog={}\n".format(train_prelog))
-        output.write("predict_prelog={}\n".format(predict_prelog))
-        output.write("simulated_index_bytes={}\n".format(spa.indexsize))
-        output.write("summary={}\n".format(spa.summary()))
+# def _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa):
+#     summary_file = os.path.join(run_dir, "spa_index_size.txt")
+#     with open(summary_file, "w", encoding="UTF-8") as output:
+#         output.write("dataset={}\n".format(datasetdir))
+#         output.write("column={}\n".format(column))
+#         output.write("train_prelog={}\n".format(train_prelog))
+#         output.write("predict_prelog={}\n".format(predict_prelog))
+#         output.write("simulated_index_bytes={}\n".format(spa.indexsize))
+#         output.write("summary={}\n".format(spa.summary()))
 
 
-def compareCurDataset_with_train(datasetdir, column, train_prelog, predict_prelog, max_files=1, file_offset=0, run_dir=None):
+def compareCurDataset_with_train(
+    datasetdir,
+    column,
+    train_prelog,
+    predict_prelog,
+    max_files=1,
+    file_offset=0,
+    run_dir=None,
+    deposit_factor=0.1,
+    reinvest_factor=0.5,
+    fallback_scan_cost=1.0,
+    fallback_build_cost=1.0,
+    fallback_probe_cost=0.01,
+    max_index_count=None,
+    max_index_bytes=None,
+):
     """用 train workload 预热 SPA，再用 predict workload 评测。"""
     train_prelog = resolve_prelog_path(train_prelog)  # 将训练 workload 转成绝对路径。
     predict_prelog = resolve_prelog_path(predict_prelog)  # 将预测 workload 转成绝对路径。
-    spa = build_spa(datasetdir, column, max_files=max_files, file_offset=file_offset)  # 创建并初始化 SPA。
+    spa = build_spa(
+        datasetdir,
+        column,
+        max_files=max_files,
+        file_offset=file_offset,
+        deposit_factor=deposit_factor,
+        reinvest_factor=reinvest_factor,
+        fallback_scan_cost=fallback_scan_cost,
+        fallback_build_cost=fallback_build_cost,
+        fallback_probe_cost=fallback_probe_cost,
+        max_index_count=max_index_count,
+        max_index_bytes=max_index_bytes,
+    )  # 创建并初始化 SPA。
     curtime = time.time()  # 记录 warmup 开始时间。
-    spa.warmup_from_workload(train_prelog, column)  # 两遍分析训练 workload，并只物化最终选中的索引。
+    spa.warmup_from_workload(predict_prelog, column)  # 两遍分析训练 workload，并只物化最终选中的索引。
     print(f"spa train warmup time is {time.time() - curtime} s")  # 输出训练预热耗时。
     # 索引落盘暂时停用；需要时可显式调用 spa.save_indexes(output_file)。
     # spa_index_dump_file = os.path.join(run_dir or SCRIPT_DIR, "spa_indexes.pkl")
     # spa_index_dump_size = spa.save_indexes(spa_index_dump_file)
     # print(f"spa index file bytes is {spa_index_dump_size}, dump file is {spa_index_dump_file}")
-    if run_dir is not None:
-        os.makedirs(run_dir, exist_ok=True)
-        _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa)
+    # if run_dir is not None:
+    #     os.makedirs(run_dir, exist_ok=True)
+    #     _write_index_summary(run_dir, datasetdir, column, train_prelog, predict_prelog, spa)
     print(f"spa summary after train is {spa.summary()}")  # 输出训练后的预算和索引状态。
-    spa_search_time, spa_blocks = evaluate_performance_by_selectivity(spa, predict_prelog, column, datasetdir)  # 在预测 workload 上评测 SPA。
-    total_blocks = spa_total_row_groups(spa, column)  # 统计总 row group 数。
-    spa_blocks_ratio = spa_blocks / total_blocks if total_blocks else 0  # 计算平均访问 row group 比例。
-    if os.path.basename(predict_prelog).endswith("cluster_mix_test.workload"):
-        evaluate_performance_by_query_type(spa, predict_prelog, column, datasetdir)
-    print(
-        f"for dataset {datasetdir}, column {column}, spa avg blks is {spa_blocks}, avg blks ratio is {spa_blocks_ratio}, search time is {spa_search_time}, summary is {spa.summary()}"
-    )
+    
+    
+    # total_blocks = spa_total_row_groups(spa, column)  # 统计总 row group 数。
+    
+    # spa_search_time, spa_blocks = replay_workload(spa, predict_prelog, column, datasetdir=datasetdir, emit_segments=True, readonly=True, query_type="point")  # 在预测 workload 上评测 SPA。
+    # spa_blocks_ratio = spa_blocks / total_blocks if total_blocks else 0  # 计算平均访问 row group 比例。
+    # print(
+    #     f"for dataset {datasetdir}, column {column}, query_type point, spa avg blks is {spa_blocks}, avg blks ratio is {spa_blocks_ratio}, search time is {spa_search_time}, summary is {spa.summary()}"
+    # )
+    
+    # spa_search_time, spa_blocks = replay_workload(spa, predict_prelog, column, datasetdir=datasetdir, emit_segments=True, readonly=True, query_type="range")  # 在预测 workload 上评测 SPA。
+    # spa_blocks_ratio = spa_blocks / total_blocks if total_blocks else 0  # 计算平均访问 row group 比例。
+    # print(
+    #     f"for dataset {datasetdir}, column {column}, query_type range, spa avg blks is {spa_blocks}, avg blks ratio is {spa_blocks_ratio}, search time is {spa_search_time}, summary is {spa.summary()}"
+    # )
+    
+    # spa_search_time, spa_blocks = replay_workload(spa, predict_prelog, column, datasetdir=datasetdir, emit_segments=True, readonly=True)  # 在预测 workload 上评测 SPA。
+    # spa_blocks_ratio = spa_blocks / total_blocks if total_blocks else 0  # 计算平均访问 row group 比例。
+    # print(
+    #     f"for dataset {datasetdir}, column {column}, spa avg blks is {spa_blocks}, avg blks ratio is {spa_blocks_ratio}, search time is {spa_search_time}, summary is {spa.summary()}"
+    # )
+    # if os.path.basename(predict_prelog).endswith("cluster_mix_test.workload"):
+    #     evaluate_performance_by_query_type(spa, predict_prelog, column, datasetdir)
+    # if _is_ss_mix_workload(predict_prelog):
+    #     evaluate_ss_mix_performance_by_query_type(spa, predict_prelog, column, datasetdir)
+
     return spa  # 返回 SPA 对象，便于交互式调试。
 
 
-def compareCurDataset(datasetdir, column, prelogfile, max_files=1, file_offset=0, run_dir=None):
-    """用同一份 prelog 运行 SPA 在线自适应评测。"""
-    prelogfile = resolve_prelog_path(prelogfile)  # 将 workload 转成绝对路径。
-    spa = build_spa(datasetdir, column, max_files=max_files, file_offset=file_offset)  # 创建并初始化 SPA。
-    spa_search_time, spa_blocks = evaluate_performance_by_selectivity(spa, prelogfile, column, datasetdir)  # 在线重放同一 workload。
-    print(
-        f"for dataset {datasetdir}, column {column}, spa avg blks is {spa_blocks}, search time is {spa_search_time}, summary is {spa.summary()}"
-    )  # 输出整体指标。
-    return spa  # 返回 SPA 对象。
-
-
-def _run_workload_to_log(datasetdir, column, train_prelog, predict_prelog, max_files, file_offset, run_dir):
+def _run_workload_to_log(
+    datasetdir,
+    column,
+    train_prelog,
+    predict_prelog,
+    max_files,
+    file_offset,
+    run_dir,
+    deposit_factor,
+    reinvest_factor,
+    fallback_scan_cost,
+    fallback_build_cost,
+    fallback_probe_cost,
+    max_index_count,
+    max_index_bytes,
+):
     os.makedirs(run_dir, exist_ok=True)
     log_file = os.path.join(run_dir, "run.log")
     with open(log_file, "w", encoding="UTF-8") as log:
@@ -318,17 +431,58 @@ def _run_workload_to_log(datasetdir, column, train_prelog, predict_prelog, max_f
                 max_files=max_files,
                 file_offset=file_offset,
                 run_dir=run_dir,
+                deposit_factor=deposit_factor,
+                reinvest_factor=reinvest_factor,
+                fallback_scan_cost=fallback_scan_cost,
+                fallback_build_cost=fallback_build_cost,
+                fallback_probe_cost=fallback_probe_cost,
+                max_index_count=max_index_count,
+                max_index_bytes=max_index_bytes,
             )
 
 
-def run_workloads_in_parallel(datasetdir, column, train_prelogs, predict_prelogs, max_files=1, file_offset=0, run_root=None, dataset_name=None):
+def run_workloads_in_parallel(
+    datasetdir,
+    column,
+    train_prelogs,
+    predict_prelogs,
+    max_files=1,
+    file_offset=0,
+    run_root=None,
+    dataset_name=None,
+    deposit_factor=0.1,
+    reinvest_factor=0.5,
+    fallback_scan_cost=1.0,
+    fallback_build_cost=1.0,
+    fallback_probe_cost=0.01,
+    max_index_count=None,
+    max_index_bytes=None,
+):
     dataset_name = dataset_name or workload_name(datasetdir.rstrip("/"))
     base_dir = run_root if run_root is not None else os.path.join(SCRIPT_DIR, "spa_parallel_outputs")
     os.makedirs(base_dir, exist_ok=True)
     processes = []
     for train_prelog, predict_prelog in zip(train_prelogs, predict_prelogs):
         run_dir = resolve_run_dir(dataset_name, train_prelog, base_dir)
-        process = Process(target=_run_workload_to_log, args=(datasetdir, column, train_prelog, predict_prelog, max_files, file_offset, run_dir))
+        process = Process(
+            target=_run_workload_to_log,
+            args=(
+                datasetdir,
+                column,
+                train_prelog,
+                predict_prelog,
+                max_files,
+                file_offset,
+                run_dir,
+                deposit_factor,
+                reinvest_factor,
+                fallback_scan_cost,
+                fallback_build_cost,
+                fallback_probe_cost,
+                max_index_count,
+                max_index_bytes,
+            ),
+        )
         process.start()
         processes.append((process, train_prelog, run_dir))
         print(f"started prelog {train_prelog}, run dir {run_dir}", flush=True)
@@ -342,23 +496,78 @@ def run_workloads_in_parallel(datasetdir, column, train_prelogs, predict_prelogs
         sys.exit(1)
 
 
-def run_dataset_configs_in_parallel(dataset_configs, run_root=None):
+def run_dataset_configs_in_parallel(
+    dataset_configs,
+    run_root=None,
+    deposit_factor=0.1,
+    reinvest_factor=0.5,
+    fallback_scan_cost=1.0,
+    fallback_build_cost=1.0,
+    fallback_probe_cost=0.01,
+    max_index_count=None,
+    max_index_bytes=None,
+    max_parallel_processes=4,
+):
+    if max_parallel_processes is None or int(max_parallel_processes) <= 0:
+        raise ValueError("max_parallel_processes must be a positive integer")
+    max_parallel_processes = int(max_parallel_processes)
     base_dir = run_root if run_root is not None else os.path.join(SCRIPT_DIR, "spa_parallel_outputs")
     os.makedirs(base_dir, exist_ok=True)
     processes = []
+    failed = False
     for config in dataset_configs:
         dataset_name = config["dataset_name"]
         datasetdir = config["datasetdir"]
         column = config["column"]
         max_files = config.get("max_files", 1)
         file_offset = config.get("file_offset", 0)
-        for train_prelog, predict_prelog in zip(config["train_prelogs"], config["predict_prelogs"]):
+        config_deposit_factor = config_value(config, "deposit_factor", deposit_factor)
+        config_reinvest_factor = config_value(config, "reinvest_factor", reinvest_factor)
+        config_fallback_scan_cost = config_value(config, "fallback_scan_cost", fallback_scan_cost)
+        config_fallback_build_cost = config_value(config, "fallback_build_cost", fallback_build_cost)
+        config_fallback_probe_cost = config_value(config, "fallback_probe_cost", fallback_probe_cost)
+        config_max_index_count = optional_limit(config_value(config, "max_index_count", max_index_count))
+        config_max_index_bytes = optional_limit(config_value(config, "max_index_bytes", max_index_bytes))
+        train_prelogs = config["train_prelogs"]
+        predict_prelogs = config["predict_prelogs"]
+        if isinstance(train_prelogs, str):
+            train_prelogs = [train_prelogs]
+        if isinstance(predict_prelogs, str):
+            predict_prelogs = [predict_prelogs]
+        for train_prelog, predict_prelog in zip(train_prelogs, predict_prelogs):
+            if len(processes) >= max_parallel_processes:
+                running_process, running_dataset_name, running_train_prelog, running_run_dir = processes.pop(0)
+                running_process.join()
+                print(
+                    f"finished dataset {running_dataset_name}, prelog {running_train_prelog}, "
+                    f"exit code {running_process.exitcode}, run dir {running_run_dir}",
+                    flush=True,
+                )
+                if running_process.exitcode != 0:
+                    failed = True
             run_dir = resolve_run_dir(dataset_name, train_prelog, base_dir)
-            process = Process(target=_run_workload_to_log, args=(datasetdir, column, train_prelog, predict_prelog, max_files, file_offset, run_dir))
+            process = Process(
+                target=_run_workload_to_log,
+                args=(
+                    datasetdir,
+                    column,
+                    train_prelog,
+                    predict_prelog,
+                    max_files,
+                    file_offset,
+                    run_dir,
+                    config_deposit_factor,
+                    config_reinvest_factor,
+                    config_fallback_scan_cost,
+                    config_fallback_build_cost,
+                    config_fallback_probe_cost,
+                    config_max_index_count,
+                    config_max_index_bytes,
+                ),
+            )
             process.start()
             processes.append((process, dataset_name, train_prelog, run_dir))
             print(f"started dataset {dataset_name}, prelog {train_prelog}, run dir {run_dir}", flush=True)
-    failed = False
     for process, dataset_name, train_prelog, run_dir in processes:
         process.join()
         print(f"finished dataset {dataset_name}, prelog {train_prelog}, exit code {process.exitcode}, run dir {run_dir}", flush=True)

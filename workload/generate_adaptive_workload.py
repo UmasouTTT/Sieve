@@ -7,12 +7,13 @@ from workload.util import *
 
 
 class WorkLoad:
-    def __init__(self, directory):
+    def __init__(self, directory, seed=None):
         self.directory = directory
         self.range_selective = (0.005, 0.05)
         self.point_selective = 0.001
         self.save_path = "workload.txt"
         self.data = None
+        self.random = random.Random(seed)
 
     def init(self, attribute):
         # read data
@@ -24,7 +25,7 @@ class WorkLoad:
             exit(0)
 
         # read
-        start_index = random.randint(0, len(self.data) - 1)
+        start_index = self.random.randint(0, len(self.data) - 1)
         end_index = start_index
         start = self.data[start_index]
         end = start
@@ -46,11 +47,11 @@ class WorkLoad:
             print("Workload is not init!")
             exit(0)
         if isin:
-            _index = random.randint(0, len(self.data) - 1)
+            _index = self.random.randint(0, len(self.data) - 1)
             return self.data[_index]
         else:
             while True:
-                _index = random.randint(0, len(self.data) - 2)
+                _index = self.random.randint(0, len(self.data) - 2)
                 if self.data[_index+1] > self.data[_index] + 1:
                     tempv = (self.data[_index+1] + self.data[_index]) // 2
                     for _range in rangelist:
@@ -67,7 +68,7 @@ class WorkLoad:
         # 用以一次性生成一组数据,gnum表示要生成的个数，主要是为了保证均衡
         data_step = int(len(self.data) / (gnum+2))
         genranges = []
-        curindex = random.randint(0, data_step-1)
+        curindex = self.random.randint(0, data_step-1)
         for oi in range(gnum):
             start_index = curindex
             end_index = start_index
@@ -98,7 +99,7 @@ class WorkLoad:
         appearnum = math.ceil(gnum * appearpercent)
         res = []
         step = int(len(self.data) / appearnum)
-        startindex = random.randint(0, step - 1)
+        startindex = self.random.randint(0, step - 1)
         for i in range(appearnum):
             res.append(self.data[startindex])
             startindex += step

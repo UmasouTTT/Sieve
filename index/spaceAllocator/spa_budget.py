@@ -98,7 +98,7 @@ class SPABudgetAllocator:  # 实现 SPA 的每列预算账本和 block 索引归
         scan_cost: Optional[float] = None,  # 可选的本次扫描成本覆盖值。
     ) -> float:  # 返回更新后的列预算。
         """记录一次未建索引 block 的扫描。  # 若扫描后无命中，则这是未来建索引可获益的证据。"""
-        self.ensure_column(column)  # 确保该列已经初始化。
+        # self.ensure_column(column)  # 确保该列已经初始化。
         self.stats[column].scanned_blocks += 1  # 累加未建索引扫描次数。
         if not matched:  # 只有 block 无命中时，SPA 认为这里的索引可以帮助跳过扫描。
             self.stats[column].no_match_scans += 1  # 累加无命中扫描次数。
@@ -116,7 +116,7 @@ class SPABudgetAllocator:  # 实现 SPA 的每列预算账本和 block 索引归
         probe_cost: Optional[float] = None,  # 可选的本次 probe 成本覆盖值。
     ) -> float:  # 返回更新后的列预算。
         """记录已有 SPA block 索引的探测结果。  # probe 成功则 reinvest，失败则扣罚。"""
-        self.ensure_column(column)  # 确保该列已经初始化。
+        # self.ensure_column(column)  # 确保该列已经初始化。
         tscan = self.cost_model.effective_scan_cost(scan_cost)  # 计算本次使用的扫描成本。
         tprobe = self.cost_model.effective_probe_cost(probe_cost)  # 计算本次使用的 probe 成本。
         self.stats[column].probed_indexes += 1  # 累加已有索引 probe 次数。
@@ -131,7 +131,7 @@ class SPABudgetAllocator:  # 实现 SPA 的每列预算账本和 block 索引归
         return self.budgets[column]  # 返回该列当前预算。
 
     def can_build(self, column: str, build_cost: Optional[float] = None) -> bool:  # 判断预算是否足以建索引。
-        self.ensure_column(column)  # 确保该列已经初始化。
+        # self.ensure_column(column)  # 确保该列已经初始化。
         return self.budgets[column] >= self.cost_model.effective_build_cost(build_cost)  # 预算达到 tbuild 才允许构建。
 
     def build_index(  # 尝试为某列某个 block 消耗预算并登记索引。
@@ -141,7 +141,7 @@ class SPABudgetAllocator:  # 实现 SPA 的每列预算账本和 block 索引归
         build_cost: Optional[float] = None,  # 可选的本次建索引成本覆盖值。
     ) -> bool:  # 返回是否成功构建。
         """尝试花费预算为一个 block 构建索引。  # 这里只更新预算账本，具体索引内容由调用方保存。"""
-        self.ensure_column(column)  # 确保该列已经初始化。
+        # self.ensure_column(column)  # 确保该列已经初始化。
         if block_key in self.indexed_blocks[column]:  # 如果这个 block 已经登记过索引。
             return False  # 避免重复构建和重复扣预算。
         tbuild = self.cost_model.effective_build_cost(build_cost)  # 计算本次构建成本。
@@ -154,9 +154,9 @@ class SPABudgetAllocator:  # 实现 SPA 的每列预算账本和 block 索引归
 
     def drop_index(self, column: str, block_key: BlockKey) -> bool:  # 从账本中删除一个已建索引。
         """从分配器状态中删除一个 block 索引。  # 对应 SPA 的 index deconstruction。"""
-        self.ensure_column(column)  # 确保该列已经初始化。
-        if block_key not in self.indexed_blocks[column]:  # 如果该 block 本来没有登记索引。
-            return False  # 无需删除，返回失败。
+        # self.ensure_column(column)  # 确保该列已经初始化。
+        # if block_key not in self.indexed_blocks[column]:  # 如果该 block 本来没有登记索引。
+        #     return False  # 无需删除，返回失败。
         self.indexed_blocks[column].remove(block_key)  # 从已建索引集合中移除该 block。
         self.stats[column].dropped_indexes += 1  # 累加删除索引数量。
         return True  # 返回删除成功。
@@ -167,16 +167,26 @@ class SPABudgetAllocator:  # 实现 SPA 的每列预算账本和 block 索引归
             return len(self.indexed_blocks[column])  # 返回该列索引数量。
         return sum(len(blocks) for blocks in self.indexed_blocks.values())  # 返回所有列索引数量总和。
 
+    # def choose_random_index(self) -> Optional[Tuple[str, BlockKey]]:  # 随机选择一个已建索引用于拆除。
+    #     """随机选择一个当前已建索引。  # 复现论文 proof-of-concept 的简单 deconstruction 策略。"""
+    #     candidates = [  # 构造所有可被随机拆除的索引候选。
+    #         (column, block_key)  # 候选项保存列名和 block 标识。
+    #         for column, blocks in self.indexed_blocks.items()  # 遍历每列的已建索引集合。
+    #         for block_key in blocks  # 遍历当前列中的每个已建索引 block。
+    #     ]  # 候选列表构造结束。
+    #     if not candidates:  # 如果当前没有任何索引。
+    #         return None  # 返回空，表示无索引可拆。
+    #     return self.random.choice(candidates)  # 从候选列表中随机选择一个索引。
+    
     def choose_random_index(self) -> Optional[Tuple[str, BlockKey]]:  # 随机选择一个已建索引用于拆除。
         """随机选择一个当前已建索引。  # 复现论文 proof-of-concept 的简单 deconstruction 策略。"""
-        candidates = [  # 构造所有可被随机拆除的索引候选。
-            (column, block_key)  # 候选项保存列名和 block 标识。
-            for column, blocks in self.indexed_blocks.items()  # 遍历每列的已建索引集合。
-            for block_key in blocks  # 遍历当前列中的每个已建索引 block。
-        ]  # 候选列表构造结束。
-        if not candidates:  # 如果当前没有任何索引。
-            return None  # 返回空，表示无索引可拆。
-        return self.random.choice(candidates)  # 从候选列表中随机选择一个索引。
+        # if not self.indexed_blocks:
+        #     return None
+        column, blocks = next(iter(self.indexed_blocks.items()))
+        # if not blocks:
+        #     return None
+        block_key = self.random.choice(tuple(blocks))
+        return column, block_key
 
     def snapshot(self) -> Dict[str, Dict[str, object]]:  # 导出预算账本的可序列化快照。
         """返回预算、索引数量和计数器视图。  # 用于实验输出和调试观察。"""

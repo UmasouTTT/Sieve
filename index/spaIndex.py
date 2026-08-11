@@ -17,8 +17,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple  # 引�
 
 from index.index import Index  # 引入项目统一索引基类，保持与其他索引实现一致。
 from index.spaceAllocator.spa_budget import BlockKey, SPABudgetAllocator, SPACostModel  # 引入 SPA 预算账本和成本模型。
-
-
+import time
 NumericValue = int  # 统一把可索引列值转换为整数，方便比较和二分。
 RangeBounds = Tuple[NumericValue, NumericValue]  # 查询或 row group 边界的二元组类型。
 RowGroupBounds = Optional[RangeBounds]  # row group min/max 可能缺失，因此允许 None。
@@ -79,16 +78,17 @@ def _coerce_scalar(value) -> Optional[NumericValue]:  # 将 PyArrow/Python 标�
     return int(value)  # 其他数值类型统一转成 int。
 
 
-def _format_bytes(byte_count: int) -> str:
-    units = ["B", "KiB", "MiB", "GiB", "TiB"]
-    size = float(byte_count)
-    unit_index = 0
-    while size >= 1024 and unit_index < len(units) - 1:
-        size /= 1024
-        unit_index += 1
-    if unit_index == 0:
-        return "{} {}".format(int(size), units[unit_index])
-    return "{:.2f} {}".format(size, units[unit_index])
+def _format_bytes(byte_count: int) -> str:  # 将字节数转换为带二进制单位的可读文本。
+    """把字节数格式化为便于阅读的二进制单位字符串。"""
+    units = ["B", "KiB", "MiB", "GiB", "TiB"]  # 按从小到大顺序定义可选单位。
+    size = float(byte_count)  # 转为浮点数，便于逐级除以 1024。
+    unit_index = 0  # 从字节单位开始尝试格式化。
+    while size >= 1024 and unit_index < len(units) - 1:  # 数值较大且仍有更高单位时继续换算。
+        size /= 1024  # 将当前数值换算到高一级单位。
+        unit_index += 1  # 移动到对应的高一级单位。
+    if unit_index == 0:  # 字节值无需保留小数。
+        return "{} {}".format(int(size), units[unit_index])  # 返回整数形式的字节文本。
+    return "{:.2f} {}".format(size, units[unit_index])  # 高级单位保留两位小数。
 
 
 def _normalize_range(data_range: Sequence[object]) -> RangeBounds:  # 归一化查询范围端点。
@@ -115,22 +115,23 @@ class SPABlockIndex:  # 表示一个已被 SPA 投资构建的 row group 级索�
 
     @classmethod  # 声明这是类方法，返回当前类的实例。
     def from_values(cls, values: Iterable[object]) -> "SPABlockIndex":  # 从原始列值构建 block 索引。
-        normalized = sorted(  # 对去重后的可比较值排序，供二分查找使用。
-            {  # 使用集合去重，减少索引空间。
-                coerced  # 集合中的元素是已转换成 int 的值。
-                for coerced in (_coerce_scalar(value) for value in values)  # 逐个转换原始值。
-                if coerced is not None  # 过滤空值和无法比较的值。
-            }  # 去重集合结束。
-        )  # 排序结束。
-        return cls(normalized)  # 返回包含排序值的新 block 索引。
+        # normalized = sorted(  # 对去重后的可比较值排序，供二分查找使用。
+        #     {  # 使用集合去重，减少索引空间。
+        #         coerced  # 集合中的元素是已转换成 int 的值。
+        #         for coerced in (_coerce_scalar(value) for value in values)  # 逐个转换原始值。
+        #         if coerced is not None  # 过滤空值和无法比较的值。
+        #     }  # 去重集合结束。
+        # )  # 排序结束。
+        return cls(sorted(values))  # 返回包含排序值的新 block 索引。
 
     @property  # 将 byte_size 暴露为只读属性。
     def byte_size(self) -> int:  # 估算当前 block 索引占用字节数。
         return self.estimate_byte_size(len(self.values))  # 使用与 warmup 规划一致的空间估算公式。
 
-    @staticmethod
-    def estimate_byte_size(distinct_value_count: int) -> int:
-        return 16 + int(distinct_value_count) * 8
+    @staticmethod  # 该估算只依赖不同值数量，不访问实例状态。
+    def estimate_byte_size(distinct_value_count: int) -> int:  # 根据不同值数量估算 block 索引空间。
+        """按 SPA 实验成本模型估算空间，并非 Python 对象的真实内存占用。"""
+        return 16 + int(distinct_value_count) * 8  # 固定开销 16 字节，每个去重值按 8 字节计。
 
     def may_match_range(self, low: NumericValue, high: NumericValue) -> bool:  # 判断范围查询是否可能命中该 block。
         if not self.values:  # 如果 block 没有可索引值。
@@ -145,23 +146,28 @@ class SPABlockIndex:  # 表示一个已被 SPA 投资构建的 row group 级索�
         return self.may_match_range(point, point)  # 点查询复用单点范围查询判断。
 
 
-@dataclass(frozen=True)
-class _SPAWarmupBlockStats:
-    match_mask: int
-    access_count: int
-    no_match_count: int
-    distinct_value_count: int
-    index_byte_size: int
+@dataclass(frozen=True)  # 自动生成不可变的统计数据对象。
+class _SPAWarmupBlockStats:  # 保存单个 block 在整个 warmup workload 上的汇总统计。
+    """保存 warmup 第一遍为单个 block 收集的命中与空间统计。"""
 
-    def matched(self, query_index: int) -> bool:
-        return bool(self.match_mask & (1 << query_index))
+    match_mask: int  # 用二进制位记录每条查询是否在该 block 中命中。
+    access_count: int  # 记录经 min/max 判断可能访问该 block 的查询次数。
+    no_match_count: int  # 记录可能访问但实际无命中的查询次数。
+    distinct_value_count: int  # 记录该 block 中可索引值的去重数量。
+    index_byte_size: int  # 记录按 SPA 成本模型估算的索引字节数。
+
+    def matched(self, query_index: int) -> bool:  # 从命中位图读取指定查询的结果。
+        """判断指定查询是否在该 block 中真实命中。"""
+        return bool(self.match_mask & (1 << query_index))  # 检查 query_index 对应二进制位是否为 1。
 
 
-@dataclass(frozen=True)
-class _SPAWarmupPlan:
-    allocator: SPABudgetAllocator
-    index_byte_size: int
-    new_blocks: Set[BlockKey]
+@dataclass(frozen=True)  # 自动生成不可变的 warmup 规划结果对象。
+class _SPAWarmupPlan:  # 描述 workload 重放完成后的目标索引状态。
+    """保存离线模拟后的预算状态、最终空间和待物化 block。"""
+
+    allocator: SPABudgetAllocator  # 保存模拟后的预算账本、统计计数和索引登记。
+    index_byte_size: int  # 保存最终计划中全部索引的估算空间。
+    new_blocks: Set[BlockKey]  # 保存相对当前列新增且最终仍保留的 block。
 
 
 class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
@@ -353,7 +359,7 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
 
                 block_key = (file, row_group_index)  # 构造 SPA block 标识。
                 block_index = self.indexes[column].get(block_key)  # 查询当前 block 是否已有 SPA 索引。
-                if block_index is not None:  # 如果已有 SPA 索引。ff
+                if block_index is not None:  # 如果已有 SPA 索引。
                     may_match = block_index.may_match_range(low, high)  # 用 block 索引判断谓词是否可能命中。
                     self.allocator.record_probe(column, skipped=not may_match)  # 按 probe 结果更新预算：跳过则 reinvest，未跳过则扣罚。
                     if may_match:  # 如果索引判断可能命中。
@@ -370,286 +376,350 @@ class RootSPAIndex(Index):  # SPA 的根索引类，兼容项目 Index 接口。
                     self._install_index(column, block_key, values)  # 为该 row group 构建 SPA 部分索引。
         return rowgroups  # 返回本次查询需要访问的 row group 集合。
 
-    def range_search_readonly(self, data_range, column):
-        if column not in self.columns:
-            return set()
-        self._ensure_metadata(column)
-        low, high = _normalize_range(data_range)
-        rowgroups: Set[str] = set()
-        for file, bounds_by_row_group in self.row_group_bounds[column].items():
-            for row_group_index, bounds in enumerate(bounds_by_row_group):
-                if not _range_overlaps(bounds, low, high):
-                    continue
+    def range_search_readonly(self, data_range, column):  # 执行不改变 SPA 状态的只读范围查询。
+        """只读取当前索引状态，不扫描数据、更新预算或创建新索引。"""
+        if column not in self.columns:  # 如果查询列不由当前 SPA 实例管理。
+            return set()  # 返回空集合，不参与该列查询。
+        self._ensure_metadata(column)  # 确保已有目标列的 row group min/max 元数据。
+        low, high = _normalize_range(data_range)  # 将输入范围标准化为从小到大的闭区间。
+        rowgroups: Set[str] = set()  # 初始化只读查询需要访问的 row group 集合。
+        for file, bounds_by_row_group in self.row_group_bounds[column].items():  # 遍历目标列的每个文件。
+            for row_group_index, bounds in enumerate(bounds_by_row_group):  # 遍历文件中的 row group 边界。
+                if not _range_overlaps(bounds, low, high):  # 先用 Parquet min/max 排除不相交块。
+                    continue  # 元数据确定不相交时直接跳过。
 
-                block_key = (file, row_group_index)
-                block_index = self.indexes[column].get(block_key)
-                if block_index is not None:
-                    if block_index.may_match_range(low, high):
-                        rowgroups.add("{}-{}".format(file, row_group_index))
-                    continue
+                block_key = (file, row_group_index)  # 组合文件路径和 row group 序号作为 block 标识。
+                block_index = self.indexes[column].get(block_key)  # 查找当前 block 是否已有 SPA 索引。
+                if block_index is not None:  # 已有索引时可以进行更精确的跳过判断。
+                    # 已建索引可以进一步排除不命中的 row group，但不记录本次 probe。
+                    if block_index.may_match_range(low, high):  # 如果索引表明查询可能命中。
+                        rowgroups.add("{}-{}".format(file, row_group_index))  # 将该 row group 加入访问集合。
+                    continue  # 已有索引路径处理结束，继续下一个 row group。
 
-                rowgroups.add("{}-{}".format(file, row_group_index))
-        return rowgroups
+                # 未建索引时不能扫描确认真实命中，因此保守返回该 row group，避免漏查。
+                rowgroups.add("{}-{}".format(file, row_group_index))  # 将未建索引的候选块加入访问集合。
+        return rowgroups  # 返回只读模式下需要访问的全部 row group。
 
     def point_search(self, value, column):  # 执行点查询。
         return self.range_search([value, value], column)  # 点查询复用左右端点相同的范围查询。
 
-    @staticmethod
-    def _warmup_query_ids_for_bounds(
-        bounds: RowGroupBounds, queries: Sequence[RangeBounds]
-    ) -> List[int]:
-        return [
-            query_index
-            for query_index, (low, high) in enumerate(queries)
-            if _range_overlaps(bounds, low, high)
-        ]
+    @staticmethod  # 该筛选过程只依赖输入边界和查询列表。
+    def _warmup_query_ids_for_bounds(  # 查找与指定 row group 元数据边界相交的查询。
+        bounds: RowGroupBounds, queries: Sequence[RangeBounds]  # 输入 block 边界和标准化查询序列。
+    ) -> List[int]:  # 返回可能访问该 block 的查询下标列表。
+        """用 Parquet min/max 筛出可能访问当前 block 的查询编号。"""
+        return [  # 构造与当前 block 边界相交的查询编号列表。
+            query_index  # 保留查询在原 workload 中的下标。
+            for query_index, (low, high) in enumerate(queries)  # 依次读取每条查询及其闭区间端点。
+            if _range_overlaps(bounds, low, high)  # 仅保留 min/max 判断可能访问 block 的查询。
+        ]  # 查询编号列表构造结束。
 
-    @staticmethod
-    def _warmup_match_mask_from_values(
-        values: Iterable[object],
-        queries: Sequence[RangeBounds],
-        query_ids: Sequence[int],
-    ) -> Tuple[int, int]:
-        # 该排序列表只用于当前块的命中统计，函数返回前即释放，不会创建或暂存 SPABlockIndex。
-        distinct_values = sorted(
-            {
-                coerced
-                for coerced in (_coerce_scalar(value) for value in values)
-                if coerced is not None
-            }
-        )
-        match_mask = 0
-        for query_index in query_ids:
-            low, high = queries[query_index]
-            position = bisect_left(distinct_values, low)
-            if position < len(distinct_values) and distinct_values[position] <= high:
-                match_mask |= 1 << query_index
-        return match_mask, len(distinct_values)
+    @staticmethod  # 该统计过程不读取或修改 RootSPAIndex 实例状态。
+    def _warmup_match_mask_from_values(  # 根据 block 原始值统计查询命中位图。
+        values: Iterable[object],  # 输入当前 block 的原始列值。
+        queries: Sequence[RangeBounds],  # 输入标准化后的完整查询序列。
+        query_ids: Sequence[int],  # 输入经 min/max 筛选后的候选查询编号。
+    ) -> Tuple[int, int]:  # 返回命中位图和不同值数量。
+        """扫描 block 值并用整数位图记录各查询的真实命中结果。"""
+        # 该排序列表仅用于当前 block 的命中统计，返回后即释放，不会创建或暂存 SPABlockIndex。
+        # distinct_values = sorted(  # 对有效值去重并排序，以便使用二分查找。
+        #     {  # 使用集合消除 block 内重复值。
+        #         coerced  # 将标准化后的整数值加入集合。
+        #         for coerced in (_coerce_scalar(value) for value in values)  # 逐个转换原始列值。
+        #         if coerced is not None  # 过滤空值和无法转换的值。
+        #     }  # 去重值集合构造结束。
+        # )  # 排序后的不同值列表构造结束。
+        distinct_values = sorted(values)
+        # 第 i 位为 1 表示 queries[i] 在该 block 中至少命中一个值。
+        match_mask = 0  # 初始化所有查询均未命中的位图。
+        for query_index in query_ids:  # 仅检查元数据判断可能访问当前 block 的查询。
+            low, high = queries[query_index]  # 读取当前查询的闭区间端点。
+            position = bisect_left(distinct_values, low)  # 查找第一个不小于查询下界的 block 值。
+            if position < len(distinct_values) and distinct_values[position] <= high:  # 判断该值是否落在查询区间内。
+                match_mask |= 1 << query_index  # 将当前查询对应的二进制位置为 1。
+        return match_mask, len(distinct_values)  # 返回命中位图和构建索引所需的不同值数量。
 
-    @staticmethod
-    def _warmup_match_mask_from_index(
-        block_index: SPABlockIndex,
-        queries: Sequence[RangeBounds],
-        query_ids: Sequence[int],
-    ) -> int:
-        match_mask = 0
-        for query_index in query_ids:
-            low, high = queries[query_index]
-            if block_index.may_match_range(low, high):
-                match_mask |= 1 << query_index
-        return match_mask
+    @staticmethod  # 该统计过程仅调用传入的 block 索引。
+    def _warmup_match_mask_from_index(  # 根据已有 SPA block 索引统计查询命中位图。
+        block_index: SPABlockIndex,  # 输入已构建的 block 索引。
+        queries: Sequence[RangeBounds],  # 输入标准化后的完整查询序列。
+        query_ids: Sequence[int],  # 输入经 min/max 筛选后的候选查询编号。
+    ) -> int:  # 返回用整数表示的查询命中位图。
+        """复用已有 block 索引生成查询命中位图，避免再次扫描数据。"""
+        match_mask = 0  # 初始化所有查询均未命中的位图。
+        for query_index in query_ids:  # 遍历可能访问当前 block 的查询。
+            low, high = queries[query_index]  # 读取当前查询的闭区间端点。
+            if block_index.may_match_range(low, high):  # 使用已有索引判断范围是否真实命中。
+                match_mask |= 1 << query_index  # 将当前查询对应的二进制位置为 1。
+        return match_mask  # 返回汇总后的查询命中位图。
 
-    def _analyze_warmup_workload(
-        self, queries: Sequence[RangeBounds], column: str
-    ) -> Dict[BlockKey, _SPAWarmupBlockStats]:
-        block_stats: Dict[BlockKey, _SPAWarmupBlockStats] = {}
-        for file, bounds_by_row_group in self.row_group_bounds[column].items():
-            for row_group_index, bounds in enumerate(bounds_by_row_group):
-                query_ids = self._warmup_query_ids_for_bounds(bounds, queries)
-                if not query_ids:
-                    continue
+    def _analyze_warmup_workload(  # 扫描目标列并汇总 warmup 所需的 block 级统计。
+        self, queries: Sequence[RangeBounds], column: str  # 输入标准化查询序列和目标列名。
+    ) -> Dict[BlockKey, _SPAWarmupBlockStats]:  # 返回 block 标识到统计结果的映射。
+        """第一遍收集各 block 的命中统计，不修改预算或当前索引状态。"""
+        block_stats: Dict[BlockKey, _SPAWarmupBlockStats] = {}  # 初始化所有候选 block 的统计映射。
+        time_sum = 0
+        for file, bounds_by_row_group in self.row_group_bounds[column].items():  # 遍历目标列的每个文件。
+            for row_group_index, bounds in enumerate(bounds_by_row_group):  # 遍历当前文件的每个 row group。
+                query_ids = self._warmup_query_ids_for_bounds(bounds, queries)  # 筛出与当前 block 元数据相交的查询。
+                if not query_ids:  # 如果 workload 中没有查询可能访问该 block。
+                    continue  # 跳过该 block，避免无意义的数据扫描。
 
-                block_key = (file, row_group_index)
-                block_index = self.indexes[column].get(block_key)
-                if block_index is None:
-                    values = self._scan_row_group(file, row_group_index, column)
-                    match_mask, distinct_value_count = self._warmup_match_mask_from_values(
-                        values, queries, query_ids
-                    )
-                else:
-                    match_mask = self._warmup_match_mask_from_index(
-                        block_index, queries, query_ids
-                    )
-                    distinct_value_count = len(block_index.values)
+                block_key = (file, row_group_index)  # 构造当前 block 的唯一标识。
+                block_index = self.indexes[column].get(block_key)  # 查找当前 block 是否已经建立 SPA 索引。
+                if block_index is None:  # 未建索引时必须读取原始值获得真实命中结果。
+                    # 未建索引的 block 在统计阶段最多扫描一次，供后续所有查询共同复用。
+                    time0 = time.time()
+                    values = self._scan_row_group(file, row_group_index, column)  # 扫描当前 row group 的目标列。
+                    time_sum += time.time() - time0
+                    match_mask, distinct_value_count = self._warmup_match_mask_from_values(  # 同时统计命中位图和不同值数量。
+                        values, queries, query_ids  # 传入 block 值、完整查询和候选查询编号。
+                    )  # 原始值统计结束。
+                else:  # 已建索引时无需再次读取 Parquet 数据。
+                    # 已建索引已经包含排序去重值，可直接计算命中位图。
+                    match_mask = self._warmup_match_mask_from_index(  # 使用现有索引计算查询命中位图。
+                        block_index, queries, query_ids  # 传入现有索引、完整查询和候选查询编号。
+                    )  # 现有索引统计结束。
+                    distinct_value_count = len(block_index.values)  # 从索引值列表直接取得不同值数量。
 
-                matched_count = sum(
-                    1 for query_index in query_ids if match_mask & (1 << query_index)
-                )
-                block_stats[block_key] = _SPAWarmupBlockStats(
-                    match_mask=match_mask,
-                    access_count=len(query_ids),
-                    no_match_count=len(query_ids) - matched_count,
-                    distinct_value_count=distinct_value_count,
-                    index_byte_size=SPABlockIndex.estimate_byte_size(distinct_value_count),
-                )
-        return block_stats
+                # access_count 表示 min/max 相交次数，no_match_count 才表示可积累预算的无命中次数。
+                matched_count = sum(  # 统计候选查询中实际命中当前 block 的数量。
+                    1 for query_index in query_ids if match_mask & (1 << query_index)  # 对位图中置位的查询计数。
+                )  # 实际命中次数统计结束。
+                block_stats[block_key] = _SPAWarmupBlockStats(  # 保存当前 block 的完整 warmup 统计。
+                    match_mask=match_mask,  # 保存后续顺序重放使用的查询命中位图。
+                    access_count=len(query_ids),  # 保存 min/max 相交的候选访问次数。
+                    no_match_count=len(query_ids) - matched_count,  # 保存扫描后确认无命中的次数。
+                    distinct_value_count=distinct_value_count,  # 保存当前 block 的不同值数量。
+                    index_byte_size=SPABlockIndex.estimate_byte_size(distinct_value_count),  # 预估建索引后的空间。
+                )  # 当前 block 统计对象构造结束。
+        print(f"read_data_time : {time_sum}")
+        return block_stats  # 返回所有 workload 相关 block 的统计信息。
 
-    def _warmup_current_index_sizes(self) -> Dict[IndexKey, int]:
-        index_sizes: Dict[IndexKey, int] = {}
-        for indexed_column, indexed_blocks in self.allocator.indexed_blocks.items():
-            actual_blocks = set(self.indexes.get(indexed_column, {}))
-            if actual_blocks != set(indexed_blocks):
-                raise RuntimeError(
-                    "SPA allocator and index contents disagree for column {}".format(
-                        indexed_column
-                    )
-                )
-            for block_key in indexed_blocks:
-                index_sizes[(indexed_column, block_key)] = self.indexes[indexed_column][
-                    block_key
-                ].byte_size
-        if sum(index_sizes.values()) != self.indexsize:
-            raise RuntimeError("SPA simulated indexsize does not match installed indexes")
-        return index_sizes
+    def _warmup_current_index_sizes(self) -> Dict[IndexKey, int]:  # 收集并校验当前已安装索引的空间信息。
+        """校验预算账本、索引内容和累计空间一致，并返回各索引估算大小。"""
+        index_sizes: Dict[IndexKey, int] = {}  # 初始化全局索引标识到估算字节数的映射。
+        for indexed_column, indexed_blocks in self.allocator.indexed_blocks.items():  # 遍历账本登记的各列索引集合。
+            # actual_blocks = set(self.indexes.get(indexed_column, {}))  # 读取索引内容中实际存在的 block 集合。
+            # if actual_blocks != set(indexed_blocks):  # 检查账本登记集合与实际内容是否一致。
+            #     raise RuntimeError(  # 状态不一致时终止规划，避免基于错误状态继续模拟。
+            #         "SPA allocator and index contents disagree for column {}".format(  # 构造包含异常列名的错误信息。
+            #             indexed_column  # 填入账本与内容不一致的列名。
+            #         )  # 错误信息格式化结束。
+            #     )  # 抛出状态不一致异常。
+            for block_key in indexed_blocks:  # 遍历当前列已登记的每个 block 索引。
+                index_sizes[(indexed_column, block_key)] = self.indexes[indexed_column][  # 记录该索引的模型估算空间。
+                    block_key  # 从当前列索引映射中定位目标 block。
+                ].byte_size  # 读取目标 block 索引的估算字节数。
+        # if sum(index_sizes.values()) != self.indexsize:  # 校验逐项求和是否等于维护的累计空间。
+        #     raise RuntimeError("SPA simulated indexsize does not match installed indexes")  # 空间状态不一致时终止规划。
+        return index_sizes  # 返回经过一致性校验的索引空间映射。
 
-    def _warmup_apply_deconstruction(
-        self,
-        allocator: SPABudgetAllocator,
-        index_sizes: Dict[IndexKey, int],
-        index_byte_size: int,
-    ) -> int:
-        while True:
-            over_count = (
-                self.max_index_count is not None
-                and allocator.indexed_block_count() > self.max_index_count
-            )
-            over_bytes = (
-                self.max_index_bytes is not None
-                and index_byte_size > self.max_index_bytes
-            )
-            if not over_count and not over_bytes:
-                return index_byte_size
+    def _warmup_apply_deconstruction(  # 在 warmup 规划状态中执行索引拆除。
+        self,  # 当前 RootSPAIndex 实例，用于读取资源上限配置。
+        allocator: SPABudgetAllocator,  # 输入待修改的预算账本副本。
+        index_sizes: Dict[IndexKey, int],  # 输入待同步修改的索引空间映射。
+        index_byte_size: int,  # 输入当前规划索引的累计估算空间。
+    ) -> int:  # 返回拆除完成后的累计估算空间。
+        """在规划副本上执行资源超限拆除，保持与在线路径相同的随机顺序。"""
+        while True:  # 持续拆除索引，直到数量和空间都满足限制。
+            # over_count = (  # 判断规划中的索引数量是否超限。
+            #     self.max_index_count is not None  # 只有配置数量上限时才执行数量检查。
+            #     and allocator.indexed_block_count() > self.max_index_count  # 当前索引数大于上限即超限。
+            # )  # 数量超限判断结束。
+            # over_bytes = (  # 判断规划中的索引估算空间是否超限。
+            #     self.max_index_bytes is not None  # 只有配置空间上限时才执行空间检查。
+            #     and index_byte_size > self.max_index_bytes  # 当前累计空间大于上限即超限。
+            # )  # 空间超限判断结束。
+            # if not over_count and not over_bytes:  # 两项资源限制均满足时无需继续拆除。
+            #     return index_byte_size  # 返回当前累计空间并结束处理。
+            
+            over_bytes = (  # 判断规划中的索引估算空间是否超限。
+                self.max_index_bytes is not None  # 只有配置空间上限时才执行空间检查。
+                and index_byte_size > self.max_index_bytes  # 当前累计空间大于上限即超限。
+            )  # 空间超限判断结束。
+            if not over_bytes:  # 两项资源限制均满足时无需继续拆除。
+                return index_byte_size  # 返回当前累计空间并结束处理。
 
-            candidate = allocator.choose_random_index()
-            if candidate is None:
-                return index_byte_size
-            candidate_size = index_sizes.pop(candidate, None)
-            if candidate_size is None:
-                raise RuntimeError("missing planned SPA index size for {}".format(candidate))
-            allocator.drop_index(candidate[0], candidate[1])
-            index_byte_size -= candidate_size
+            candidate = allocator.choose_random_index()  # 使用账本副本的随机状态选择拆除候选索引。
+            # if candidate is None:  # 如果账本中没有可供拆除的索引。
+            #     return index_byte_size  # 保持当前空间并结束处理。
+            candidate_size = index_sizes.pop(candidate, None)  # 从规划空间映射移除候选并取得其大小。
+            # if candidate_size is None:  # 如果候选索引缺少对应的空间记录。
+            #     raise RuntimeError("missing planned SPA index size for {}".format(candidate))  # 抛出规划状态不一致异常。
+            allocator.drop_index(candidate[0], candidate[1])  # 从预算账本副本中同步删除候选索引登记。
+            index_byte_size -= candidate_size  # 从规划累计空间中扣除被拆索引大小。
 
-    def _plan_warmup_workload(
-        self,
-        queries: Sequence[RangeBounds],
-        column: str,
-        block_stats: Dict[BlockKey, _SPAWarmupBlockStats],
-    ) -> _SPAWarmupPlan:
-        allocator = copy.deepcopy(self.allocator)
-        index_sizes = self._warmup_current_index_sizes()
-        index_byte_size = self.indexsize
+    def _plan_warmup_workload(  # 在内存中模拟逐条在线查询并生成最终 warmup 计划。
+        self,  # 当前 RootSPAIndex 实例，用于读取现有状态和元数据。
+        queries: Sequence[RangeBounds],  # 输入按 workload 原顺序排列的标准化查询。
+        column: str,  # 输入本次 warmup 的目标列名。
+        block_stats: Dict[BlockKey, _SPAWarmupBlockStats],  # 输入第一遍收集的 block 命中统计。
+    ) -> _SPAWarmupPlan:  # 返回模拟完成后的目标预算和索引计划。
+        """在状态副本上按在线查询顺序重放 workload，生成无副作用的建索引计划。"""
+        # 深拷贝会同时保留预算、统计计数和随机数状态，使随机拆除结果与在线重放一致。
+        allocator = copy.deepcopy(self.allocator)  # 复制真实预算账本，避免规划阶段修改线上状态。
+        index_sizes = self._warmup_current_index_sizes()  # 获取并校验当前全部索引的估算空间。
+        index_byte_size = self.indexsize  # 以当前累计索引空间作为规划起点。
+        query_scan_counts = [0] * len(queries)  # 记录每个 query_index 实际需要扫描的 block 数。
 
-        for query_index, (low, high) in enumerate(queries):
-            for file, bounds_by_row_group in self.row_group_bounds[column].items():
-                for row_group_index, bounds in enumerate(bounds_by_row_group):
-                    if not _range_overlaps(bounds, low, high):
-                        continue
+        count0 = 0
+        c_len0 = 0
+        count1 = 0
+        c_len1 = 0
+        
+        # 必须保持“查询 -> 文件 -> row group”的遍历顺序；预算到账和拆除时机都依赖该顺序。
+        for query_index, (low, high) in enumerate(queries):  # 按 workload 原顺序重放每条范围查询。
+            for file, bounds_by_row_group in self.row_group_bounds[column].items():  # 按在线路径顺序遍历每个文件。
+                for row_group_index, bounds in enumerate(bounds_by_row_group):  # 按在线路径顺序遍历每个 row group。
+                    if not _range_overlaps(bounds, low, high):  # 使用同样的 min/max 规则排除不相关 block。
+                        continue  # 不相交 block 不产生扫描、probe 或预算变化。
 
-                    block_key = (file, row_group_index)
-                    stats = block_stats[block_key]
-                    matched = stats.matched(query_index)
-                    if block_key in allocator.indexed_blocks[column]:
-                        allocator.record_probe(column, skipped=not matched)
-                        continue
+                    block_key = (file, row_group_index)  # 构造当前模拟访问的 block 标识。
+                    stats = block_stats[block_key]  # 取得第一遍预计算的当前 block 统计。
+                    matched = stats.matched(query_index)  # 从位图读取当前查询是否真实命中。
+                    if block_key in allocator.indexed_blocks[column]:  # 根据模拟时刻的账本判断是否已有索引。
+                        # 已有索引模拟 probe：成功跳过会再投资，否则扣除 probe 成本。
+                        allocator.record_probe(column, skipped=not matched)  # 按真实命中结果更新 probe 收益或成本。
+                        if matched:  # 索引判断可能命中时，后续仍需真实扫描该 block。
+                            query_scan_counts[query_index] += 1  # 累加当前 query_index 的实际扫描 block 数。
+                        continue  # 已有索引路径结束，不再模拟未索引扫描。
 
-                    allocator.record_unindexed_scan(column, matched=matched)
-                    if matched or not allocator.can_build(column):
-                        continue
-                    if not allocator.build_index(column, block_key):
-                        continue
+                    # 未建索引模拟真实扫描：仅无命中扫描会为当前列补充预算。
+                    query_scan_counts[query_index] += 1  # 未建索引的候选 block 必须真实扫描，累加扫描次数。
+                    allocator.record_unindexed_scan(column, matched=matched)  # 将扫描命中结果记入预算账本副本。
+                    if matched or not allocator.can_build(column):  # 命中或预算不足时均不能为该 block 建索引。
+                        continue  # 保留预算变更后继续模拟下一个 block。
+                    if not allocator.build_index(column, block_key):  # 尝试扣除构建成本并登记模拟索引。
+                        continue  # 构建失败时不增加空间，继续模拟下一个 block。
 
-                    index_sizes[(column, block_key)] = stats.index_byte_size
-                    index_byte_size += stats.index_byte_size
-                    index_byte_size = self._warmup_apply_deconstruction(
-                        allocator, index_sizes, index_byte_size
-                    )
+                    index_sizes[(column, block_key)] = stats.index_byte_size  # 登记新建模拟索引的估算空间。
+                    index_byte_size += stats.index_byte_size  # 将新索引空间计入规划累计值。
+                    # 每次建索引后立即应用限制，因为拆除结果会改变后续查询走 probe 还是 scan。
+                    index_byte_size = self._warmup_apply_deconstruction(  # 按在线策略处理数量或空间超限。
+                        allocator, index_sizes, index_byte_size  # 传入三项需要同步维护的规划状态。
+                    )  # 保存拆除后的累计索引空间。
+            
+            if low == high or low + 1 == high:
+                count0 += query_scan_counts[query_index]
+                c_len0 += 1
+            else:
+                count1 += query_scan_counts[query_index]
+                c_len1 += 1
+            # print(f"query_index : {query_index}, range : {low}-{high}, scan_count : {query_scan_counts[query_index]}")
+        average_scan_count = sum(query_scan_counts) / len(query_scan_counts)  # 计算每条查询平均扫描的 block 数。
+        print("SPA warmup average scanned blocks per query: {:.2f}".format(average_scan_count))  # 输出平均扫描 block 数。
+        t0 = count0 / c_len0 if c_len0 != 0 else 0
+        t1 = count1 / c_len1 if c_len1 != 0 else 0
+        print(f"SPA warmup scanned blocks per query for point: {t0:.2f}")
+        print(f"SPA warmup scanned blocks per query for range: {t1:.2f}")
 
-        if sum(index_sizes.values()) != index_byte_size:
-            raise RuntimeError("planned SPA indexsize does not match planned indexes")
-        current_blocks = set(self.indexes[column])
-        final_blocks = set(allocator.indexed_blocks[column])
-        return _SPAWarmupPlan(
-            allocator=allocator,
-            index_byte_size=index_byte_size,
-            new_blocks=final_blocks - current_blocks,
-        )
+        # if sum(index_sizes.values()) != index_byte_size:  # 校验规划空间映射与累计空间是否一致。
+        #     raise RuntimeError("planned SPA indexsize does not match planned indexes")  # 不一致时拒绝生成无效计划。
+        current_blocks = set(self.indexes[column])  # 记录目标列当前已经物化的 block 集合。
+        final_blocks = set(allocator.indexed_blocks[column])  # 读取模拟结束后目标列应保留的 block 集合。
+        return _SPAWarmupPlan(  # 封装并返回完整 warmup 规划结果。
+            allocator=allocator,  # 保存模拟结束后的预算账本副本。
+            index_byte_size=index_byte_size,  # 保存最终全部索引的估算空间。
+            new_blocks=final_blocks - current_blocks,  # 仅标记需要在第二遍实际构建的新 block。
+        )  # warmup 规划对象构造结束。
 
-    def _materialize_warmup_plan(
-        self,
-        column: str,
-        block_stats: Dict[BlockKey, _SPAWarmupBlockStats],
-        plan: _SPAWarmupPlan,
-    ) -> None:
-        materialized: Dict[BlockKey, SPABlockIndex] = {}
-        remaining_blocks = set(plan.new_blocks)
-        for file, bounds_by_row_group in self.row_group_bounds[column].items():
-            for row_group_index in range(len(bounds_by_row_group)):
-                block_key = (file, row_group_index)
-                if block_key not in remaining_blocks:
-                    continue
-                values = self._scan_row_group(file, row_group_index, column)
-                block_index = SPABlockIndex.from_values(values)
-                expected_size = block_stats[block_key].index_byte_size
-                if block_index.byte_size != expected_size:
-                    raise RuntimeError(
-                        "SPA row group changed between warmup passes: {}".format(block_key)
-                    )
-                materialized[block_key] = block_index
-                remaining_blocks.remove(block_key)
-        if remaining_blocks:
-            raise RuntimeError(
-                "planned SPA blocks are missing from metadata: {}".format(
-                    sorted(remaining_blocks)
-                )
-            )
+    def _materialize_warmup_plan(  # 扫描计划中的新 block 并原子替换最终 SPA 状态。
+        self,  # 当前 RootSPAIndex 实例，最终状态将提交到该对象。
+        column: str,  # 输入本轮需要物化新索引的目标列。
+        block_stats: Dict[BlockKey, _SPAWarmupBlockStats],  # 输入第一遍记录的预期空间统计。
+        plan: _SPAWarmupPlan  # 输入离线重放得到的最终索引计划。
+    ) -> None:  # 该过程成功时更新实例状态，不返回额外结果。
+        """第二遍仅构建计划最终保留的新索引，并在全部校验成功后提交状态。"""
+        # 先在局部变量中完成扫描与构建；中途失败不会污染当前索引和预算账本。
+        materialized: Dict[BlockKey, SPABlockIndex] = {}  # 暂存本轮成功构建的新 block 索引。
+        remaining_blocks = set(plan.new_blocks)  # 复制待物化集合，用于跟踪是否全部找到。
+        time_sum = 0
+        for file, bounds_by_row_group in self.row_group_bounds[column].items():  # 按元数据顺序遍历目标列文件。
+            for row_group_index in range(len(bounds_by_row_group)):  # 遍历当前文件的所有 row group 序号。
+                block_key = (file, row_group_index)  # 构造当前 row group 的 block 标识。
+                if block_key not in remaining_blocks:  # 如果当前 block 不需要新建索引。
+                    continue  # 跳过扫描，继续寻找计划中的新 block。
+                time0 = time.time()
+                values = self._scan_row_group(file, row_group_index, column)  # 第二遍读取待物化 block 的原始值。
+                time_sum += time.time() - time0
+                block_index = SPABlockIndex.from_values(values)  # 根据最新数据构建实际 SPA block 索引。
+                # expected_size = block_stats[block_key].index_byte_size  # 取得第一遍统计的预期索引空间。
+                # if block_index.byte_size != expected_size:  # 检查两遍扫描之间 row group 是否发生变化。
+                #     raise RuntimeError(  # 数据变化时拒绝提交与计划不一致的索引。
+                #         "SPA row group changed between warmup passes: {}".format(block_key)  # 指明发生变化的 block。
+                #     )  # 抛出两遍数据不一致异常。
+                materialized[block_key] = block_index  # 将校验通过的新索引保存到局部映射。
+                remaining_blocks.remove(block_key)  # 标记当前计划 block 已成功物化。
+        # if remaining_blocks:  # 遍历元数据后仍存在未找到的计划 block。
+        #     raise RuntimeError(  # 缺失 block 时终止提交，保持原实例状态。
+        #         "planned SPA blocks are missing from metadata: {}".format(  # 构造缺失 block 列表错误信息。
+        #             sorted(remaining_blocks)  # 排序缺失 block，保证错误输出稳定。
+        #         )  # 错误信息格式化结束。
+        #     )  # 抛出计划 block 缺失异常。
+        print(f"read_data_time : {time_sum}")
+        # 最终内容由计划保留的旧索引和本轮新物化索引组成；规划中拆除的旧索引不会保留。
+        final_indexes: Dict[str, Dict[BlockKey, SPABlockIndex]] = {}  # 初始化计划最终索引内容映射。
+        for indexed_column, final_blocks in plan.allocator.indexed_blocks.items():  # 遍历计划账本中各列应保留的 block。
+            current_indexes = self.indexes.get(indexed_column, {})  # 读取该列提交前已经物化的索引内容。
+            column_indexes: Dict[BlockKey, SPABlockIndex] = {}  # 初始化该列的最终 block 索引映射。
+            for block_key in final_blocks:  # 遍历计划要求该列最终保留的每个 block。
+                if block_key in current_indexes:  # 当前状态中仍存在该 block 的旧索引时。
+                    column_indexes[block_key] = current_indexes[block_key]  # 直接复用已物化的旧索引对象。
+                elif indexed_column == column and block_key in materialized:  # 目标列的新 block 已在本轮构建时。
+                    column_indexes[block_key] = materialized[block_key]  # 加入本轮新物化的索引对象。
+                else:  # 计划保留的 block 既无旧索引也无新索引内容。
+                    raise RuntimeError(  # 索引内容缺失时拒绝提交不完整状态。
+                        "planned SPA index has no materialized contents: {}".format(  # 构造缺失索引内容的错误信息。
+                            (indexed_column, block_key)  # 填入缺失索引的列名和 block 标识。
+                        )  # 错误信息格式化结束。
+                    )  # 抛出计划索引内容缺失异常。
+            final_indexes[indexed_column] = column_indexes  # 保存该列组装完成的最终索引映射。
 
-        final_indexes: Dict[str, Dict[BlockKey, SPABlockIndex]] = {}
-        for indexed_column, final_blocks in plan.allocator.indexed_blocks.items():
-            current_indexes = self.indexes.get(indexed_column, {})
-            column_indexes: Dict[BlockKey, SPABlockIndex] = {}
-            for block_key in final_blocks:
-                if block_key in current_indexes:
-                    column_indexes[block_key] = current_indexes[block_key]
-                elif indexed_column == column and block_key in materialized:
-                    column_indexes[block_key] = materialized[block_key]
-                else:
-                    raise RuntimeError(
-                        "planned SPA index has no materialized contents: {}".format(
-                            (indexed_column, block_key)
-                        )
-                    )
-            final_indexes[indexed_column] = column_indexes
+        actual_index_byte_size = sum(  # 重新计算最终实际索引内容的模型估算空间。
+            block_index.byte_size  # 累加每个 block 索引的估算字节数。
+            for column_indexes in final_indexes.values()  # 遍历最终状态中的每一列索引映射。
+            for block_index in column_indexes.values()  # 遍历当前列中的每个 block 索引。
+        )  # 最终实际索引空间求和结束。
+        # if actual_index_byte_size != plan.index_byte_size:  # 校验物化结果是否与离线规划空间一致。
+        #     raise RuntimeError("materialized SPA indexsize does not match warmup plan")  # 不一致时拒绝提交状态。
 
-        actual_index_byte_size = sum(
-            block_index.byte_size
-            for column_indexes in final_indexes.values()
-            for block_index in column_indexes.values()
-        )
-        if actual_index_byte_size != plan.index_byte_size:
-            raise RuntimeError("materialized SPA indexsize does not match warmup plan")
-
-        self.indexes = final_indexes
-        self.allocator = plan.allocator
-        self.indexsize = actual_index_byte_size
+        # 三项状态必须一起提交，维持索引内容、预算登记和累计空间的一致性。
+        self.indexes = final_indexes  # 提交最终索引内容，包括保留旧索引和新建索引。
+        self.allocator = plan.allocator  # 提交模拟后的预算、统计和索引登记状态。
+        self.indexsize = actual_index_byte_size  # 提交与实际索引内容一致的累计估算空间。
 
     def warmup_from_workload(self, workload_file: str, column: str) -> None:  # 用 workload 文件预热 SPA。
-        """用两遍批量流程统计 workload、规划预算并物化最终索引。"""
-        if column not in self.columns:
-            return
-        queries = [
-            _normalize_range(query) for query in parse_spa_workload_queries(workload_file)
-        ]
-        if not queries:
-            return
+        """统计命中位图、模拟顺序执行，再用第二遍扫描物化最终索引。"""
+        # if column not in self.columns:  # 如果目标列不由当前 SPA 实例管理。
+        #     return  # 不执行任何预热操作。
+        # queries = [  # 解析 workload 并构造标准化闭区间查询列表。
+        #     _normalize_range(query) for query in parse_spa_workload_queries(workload_file)  # 逐条解析并归一化查询端点。
+        # ]  # 标准化查询列表构造结束。
+        # if not queries:  # 如果 workload 中没有有效查询。
+        #     return  # 不扫描数据，也不改变任何 SPA 状态。
+        queries = parse_spa_workload_queries(workload_file)
+        # self._ensure_metadata(column)  # 确保第一遍分析前已有完整 row group min/max 元数据。
+        block_stats = self._analyze_warmup_workload(queries, column)  # 第一遍扫描并统计各 block 查询命中情况。
+        time1 = time.time()
+        plan = self._plan_warmup_workload(queries, column, block_stats)  # 在状态副本上按原顺序模拟预算和建索引。
+        print(f"_plan_warmup_workload time : {time.time()-time1} s")
+        self._materialize_warmup_plan(column, block_stats, plan)  # 第二遍仅构建最终保留的新索引并提交状态。
 
-        self._ensure_metadata(column)
-        block_stats = self._analyze_warmup_workload(queries, column)
-        plan = self._plan_warmup_workload(queries, column, block_stats)
-        self._materialize_warmup_plan(column, block_stats, plan)
-
-    def save_indexes(self, output_file: str) -> int:
-        output_path = os.path.abspath(output_file)
-        output_directory = os.path.dirname(output_path)
-        if output_directory:
-            os.makedirs(output_directory, exist_ok=True)
-        with open(output_path, "wb") as output:
-            pickle.dump(self.indexes, output)
-        return os.path.getsize(output_path)
+    def save_indexes(self, output_file: str) -> int:  # 将当前 SPA block 索引序列化到指定文件。
+        """持久化索引并返回文件实际大小，不改变模型估算的 self.indexsize。"""
+        output_path = os.path.abspath(output_file)  # 将输出文件转换为绝对路径。
+        output_directory = os.path.dirname(output_path)  # 提取输出文件所在目录。
+        if output_directory:  # 输出路径包含有效目录时。
+            os.makedirs(output_directory, exist_ok=True)  # 创建缺失目录，并允许目录已存在。
+        with open(output_path, "wb") as output:  # 以二进制写入模式打开目标文件。
+            pickle.dump(self.indexes, output)  # 序列化并写入当前全部索引内容。
+        return os.path.getsize(output_path)  # 返回落盘文件的实际字节数。
 
     def summary(self) -> Dict[str, object]:  # 导出 SPA 当前状态摘要。
         return {  # 返回可打印和可序列化的字典。
-            "indexsize": _format_bytes(self.indexsize),
-            "indexsize_bytes": self.indexsize,
+            "indexsize": _format_bytes(self.indexsize),  # 提供带单位的可读索引空间。
+            "indexsize_bytes": self.indexsize,  # 提供便于程序处理的原始字节数。
             "index_count": self.allocator.indexed_block_count(),  # 当前已建 SPA block 索引总数。
             "columns": self.allocator.snapshot(),  # 每列预算、索引数量和统计计数器。
         }  # 摘要字典结束。

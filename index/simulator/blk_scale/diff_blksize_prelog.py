@@ -45,6 +45,7 @@ def compare(parquetdir, column, recordNumPerBlock, error, oldworkload):#对比mi
     else:
         args.partition_num = 2000 * 2
         args.num_of_intervals = 2000 * 2
+    args.partition_num *= 10
     minmaxindex = MinMaxIndex(parquetdir, [column])
     minmaxindex.generateIndexes()
     fingerprints = RootAllFileFingerPrints(parquetdir, [column])
@@ -112,7 +113,7 @@ def compare(parquetdir, column, recordNumPerBlock, error, oldworkload):#对比mi
             #                     len(sieve_0_ans), len(sieve_1_ans), len(sieve_10_ans), len(fitingans)))
     if search_exp_num != 0:
         print(
-            "for {}, minmax-fingerprint-sieve-fitingtree avg blks is {}".format(
+            "for {}, minmax-fingerprint-sieve_1-fitingtree avg blks is {}".format(
                 curselect, [v / search_exp_num for v in search_blks]))
     f.close()
 
@@ -143,27 +144,27 @@ def getcuckoodirinfo(cuckoodir):
 
 if __name__=="__main__":
     current_path = os.getcwd()
-    originfile = "../../../dataset/Maps/1.parquet"
+    originfile = "/mydata/bigdata/data/Maps/1.parquet"
     csvdir = "../../../cuckoo-index/diffblk/"
     if not os.path.exists(csvdir):
         os.makedirs(csvdir)
-    parquet_file = pp.ParquetFile(originfile)
-    df = parquet_file.read().to_pandas()
-    df.to_csv('{}1.csv'.format(csvdir), index=False)
+    # parquet_file = pp.ParquetFile(originfile)
+    # df = parquet_file.read().to_pandas()
+    # df.to_csv('{}1.csv'.format(csvdir), index=False)
     column = "lon"
     error = 70000
     old_workload = "diffblkpre.workload"
-    for v in [1e4, 5e4, 1e5, 2e5]:
+    for v in [1e4, 5e4, 1e5, 15e4, 2e5]:
         recordperblock = int(v)
         writedir = "../../../dataset/diffblock/{}/recordperblock{}/".format(column, recordperblock)
-        transfile(originfile, writedir, recordperblock)
+        # transfile(originfile, writedir, recordperblock)
         compare(writedir, column, recordperblock, error, old_workload)
-    shutil.copy2(old_workload, '../../../cuckoo-index/searchlogs/diffblk.workload')
-    cuckoologdir = "../../../cuckoo-index/diffblklog/"
-    if not os.path.exists(cuckoologdir):
-        os.makedirs(cuckoologdir)
-    os.chdir("../../../cuckoo-index/")
-    os.system("chmod +x rundiffblk.sh")
-    os.system("./rundiffblk.sh > temp.log 2>&1")
-    os.chdir(current_path)
-    getcuckoodirinfo(cuckoologdir)
+    # shutil.copy2(old_workload, '../../../cuckoo-index/searchlogs/diffblk.workload')
+    # cuckoologdir = "../../../cuckoo-index/diffblklog/"
+    # if not os.path.exists(cuckoologdir):
+    #     os.makedirs(cuckoologdir)
+    # os.chdir("../../../cuckoo-index/")
+    # os.system("chmod +x rundiffblk.sh")
+    # os.system("./rundiffblk.sh > temp.log 2>&1")
+    # os.chdir(current_path)
+    # getcuckoodirinfo(cuckoologdir)

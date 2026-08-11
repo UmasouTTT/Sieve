@@ -143,17 +143,17 @@ if __name__=="__main__":
     csvdir = "../../../cuckoo-index/sparseworstdata/"
     if not os.path.exists(csvdir):
         os.makedirs(csvdir)
-    getCurdensFile("../../../dataset/Maps/1.parquet", "lon", gapsize, writedir, csvdir)
-    genpointworkload(writedir, "lon")
-    for error in [1, 10, 100, 1000, 10000]:
+#    getCurdensFile("../../../dataset/Maps/1.parquet", "lon", gapsize, writedir, csvdir)
+#    genpointworkload(writedir, "lon")
+    for error in [1, 10, 100, 1000, 10000, 100000]:
         args.segment_error = error
         compare(writedir, "lon")
-    cuckoologdir = "../../../cuckoo-index/sparseworstlog/"
-    if not os.path.exists(cuckoologdir):
-        os.makedirs(cuckoologdir)
-    os.chdir("../../../cuckoo-index/")
-    os.system("chmod +x runsparseworst.sh")
-    os.system("./runsparseworst.sh > temp.log 2>&1")
-    os.chdir(current_path)
-    cindexsize, cblknum = getcuckooinfo(cuckoologdir)
-    print("cuckoo index size is:{}, avg blk num is:{}".format(cindexsize, cblknum))
+#    cuckoologdir = "../../../cuckoo-index/sparseworstlog/"
+#    if not os.path.exists(cuckoologdir):
+#        os.makedirs(cuckoologdir)
+#    os.chdir("../../../cuckoo-index/")
+#    os.system("chmod +x runsparseworst.sh")
+#    os.system("./runsparseworst.sh > temp.log 2>&1")
+#    os.chdir(current_path)
+#    cindexsize, cblknum = getcuckooinfo(cuckoologdir)
+#    print("cuckoo index size is:{}, avg blk num is:{}".format(cindexsize, cblknum))
