@@ -71,8 +71,8 @@ if __name__ == "__main__":
         "alpha_3_0.parquet",
     ]
     
-    spa_size_point = [2562053962, 2505823326, 2312690186, 1856290041, 906824571, 180683035, 39143756, 20533043, 17401916, 16638610, 139664]
-    spa_size_range = [2562054303, 2505822545, 2312689371, 1856289748, 906824101, 180683841, 39141547, 20534666, 17499838, 16635570, 139664]
+    spa_size_point = []
+    spa_size_range = []
     spa_size_point = [size / 0.62 * 2 for size in spa_size_point]
     spa_size_range = [size / 0.62 * 2 for size in spa_size_range]
     workload_configs = [

@@ -354,10 +354,25 @@ def compareCurDataset_with_train(
     print(f"spa train warmup time is {time.time() - curtime} s")
     print(f"spa summary after train is {spa.summary()}")
     
+    total_blocks = spa_total_row_groups(spa, column)
     
+    spa_search_time, spa_blocks = replay_workload(spa, predict_prelog, column, datasetdir=datasetdir, emit_segments=True, readonly=True, query_type="point") 
+    spa_blocks_ratio = spa_blocks / total_blocks if total_blocks else 0  
+    print(
+        f"for dataset {datasetdir}, column {column}, query_type point, spa avg blks is {spa_blocks}, avg blks ratio is {spa_blocks_ratio}, search time is {spa_search_time}, summary is {spa.summary()}"
+    )
     
+    spa_search_time, spa_blocks = replay_workload(spa, predict_prelog, column, datasetdir=datasetdir, emit_segments=True, readonly=True, query_type="range") 
+    spa_blocks_ratio = spa_blocks / total_blocks if total_blocks else 0 
+    print(
+        f"for dataset {datasetdir}, column {column}, query_type range, spa avg blks is {spa_blocks}, avg blks ratio is {spa_blocks_ratio}, search time is {spa_search_time}, summary is {spa.summary()}"
+    )
     
-    
+    spa_search_time, spa_blocks = replay_workload(spa, predict_prelog, column, datasetdir=datasetdir, emit_segments=True, readonly=True)  
+    spa_blocks_ratio = spa_blocks / total_blocks if total_blocks else 0 
+    print(
+        f"for dataset {datasetdir}, column {column}, spa avg blks is {spa_blocks}, avg blks ratio is {spa_blocks_ratio}, search time is {spa_search_time}, summary is {spa.summary()}"
+    )
 
     return spa
 

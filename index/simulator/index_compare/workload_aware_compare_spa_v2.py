@@ -298,7 +298,7 @@ def compareCurDataset_with_train(
     max_index_count=None,
     max_index_bytes=None,
 ):
-    """用 train workload 预热 SPA，再用 predict workload 评测。"""
+    """用 predict workload 预热 SPA，再用 predict workload 评测。"""
     train_prelogs = resolve_prelog_paths(train_prelog)
     predict_prelog = resolve_prelog_path(predict_prelog)
     spa = build_spa(
@@ -317,6 +317,12 @@ def compareCurDataset_with_train(
     curtime = time.time()
     spa.warmup_from_workload(predict_prelog, column)
     print(f"spa train warmup time is {time.time() - curtime} s")
+    spa_search_time, spa_blocks = evaluate_performance_by_selectivity(spa, predict_prelog, column, datasetdir) 
+    total_blocks = spa_total_row_groups(spa, column)  
+    spa_blocks_ratio = spa_blocks / total_blocks if total_blocks else 0  
+    print(
+        f"for dataset {datasetdir}, column {column}, spa avg blks is {spa_blocks}, avg blks ratio is {spa_blocks_ratio}, search time is {spa_search_time}, summary is {spa.summary()}"
+    )
     return spa
 
 
